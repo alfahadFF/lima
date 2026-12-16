@@ -13,6 +13,14 @@ exports.handler = async () => {
       retail: [...new Set((h.match(/"retailPrice":\{"amount":"[\d.]+"/g) || []).map(x => x.replace(/\D*([\d.]+)"$/, '$1')))],
       ld: (h.match(/"offers":\{[^}]*"price":"([\d.]+)"/) || [])[1] };
   } catch (e) { out.raw = { error: e.message }; }
+  try { out.trace = (await (await realFetch('https://www.cloudflare.com/cdn-cgi/trace')).text()).split('\n').filter(l => /^(ip|loc|colo)=/.test(l)).join(' '); } catch (e) { out.trace = e.message; }
+  out.region = process.env.AWS_REGION || null;
+  for (const site of ['https://us.shein.com', 'https://m.shein.com/ar']) {
+    try {
+      const r = await realFetch(site + '/x-p-20832643.html', { headers: H }); const h = await r.text();
+      out[site] = { status: r.status, url: r.url, retail: (h.match(/"retailPrice":\{"amount":"([\d.]+)"/) || [])[1], sale: (h.match(/"salePrice":\{"amount":"([\d.]+)"/) || [])[1] };
+    } catch (e) { out[site] = { error: e.message }; }
+  }
   const t = Date.now();
   const b = JSON.parse((await handler({ httpMethod: 'GET', headers: { authorization: 'x' }, queryStringParameters: { url: 'https://ar.shein.com/x-p-20832643.html' } })).body);
   out.fn = { ms: Date.now() - t, ok: b.ok, price: b.price, currency: b.currency, patterns: b.patterns, skus: (b.skus || []).map(v => [v.color, v.price]) };
