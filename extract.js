@@ -44,12 +44,15 @@
      • «الاسم. $13.72. Free shipping & returns | SHEIN» و «Free Returns ✓ … at SHEIN.» ← فيها سعر شي إن وسياساتها: تُحذف
      • «I discovered amazing products on SHEIN.com, come check them out!» ← «اكتشفت منتجات رائعة في ليمار ستور…»
      • «اكتشفوا أحدث … في شي إن، … خدمة الدفع عند الاستلام لدول الخليج. شحن مجاني …» ← «… في ليمار ستور …» بدون سياسات شي إن
+     • وصف الموقع العام («من الأحذية إلى الملابس…») ← يُحذف
      • «شي ان ليمار ستور» (اسم المتجر) لا يُلمس */
   const STORE_AR = 'ليمار ستور';
   function storeDesc(d) {
     let s = stripHtml(String(d || '')).replace(/\s+/g, ' ').trim();
     if (!s) return '';
     if (/\|\s*SHEIN\b|Free\s+(shipping|returns)/i.test(s)) return '';
+    // وصف الموقع العام (صفحات شي إن الأردن مثلًا: «من الأحذية إلى الملابس… على موقع شي إن») مش وصف منتج
+    if (/^(من الأحذية إلى الملابس|From shoes to clothing)/i.test(s)) return '';
     s = s.replace(/I\s+(?:discovered|found)\s+(?:some\s+)?(?:amazing|great|awesome)\s+(?:products|items)\s+(?:on|at)\s+SHEIN(?:\.com)?\s*[,،]?\s*come\s+check\s+(?:them|it)\s+out\s*!?/gi,
       'اكتشفت منتجات رائعة في ' + STORE_AR + '، تعال وتحقق منها!');
     s = s.replace(/[^.!؟?]*(?:الدفع عند الاستلام|شحن مجاني|الشحن المجاني|إرجاع مجاني|الإرجاع المجاني)[^.!؟?]*[.!؟?]?/g, ' ');
@@ -765,5 +768,5 @@
     return { url: u.origin + u.pathname + (u.search ? '?' + u.searchParams.toString() : ''), source: sourceOf(u.href) };
   }
 
-  return { fromHtml, fromText, fromShare, cleanUrl, route, sourceOf, tidyTitle, tidyImage, storeDesc, categoryPath, version: '1.7.0' };
+  return { fromHtml, fromText, fromShare, cleanUrl, route, sourceOf, tidyTitle, tidyImage, storeDesc, categoryPath, version: '1.8.0' };
 }));

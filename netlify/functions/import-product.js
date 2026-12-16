@@ -8,7 +8,10 @@
 //   • روابط المشاركة من التطبيق صفحة وسيطة صغيرة (اسم + صورة واحدة) تحوّل المتصفح بالجافاسكربت:
 //       onelink.shein.com/..     → رقم المنتج في  <input id="deeplink" value="sheinlink://applink/goods?data={goods_id}">
 //       api-shein.shein.com/h5/sharejump/appjump → رقم المنتج في  shareInfo.id  (shareType = 8)
-//     → نأخذ الرقم ونجلب صفحة المنتج: ar.shein.com أولًا (متجر عربي) ثم us.shein.com (منتجات غير متوفرة في موقع).
+//     → نأخذ الرقم ونجلب صفحة المنتج.
+//   • متجرنا بيشتري من شي إن الأردن ← أي رابط شي إن (مشاركة / ar / us / m …) ← رقم المنتج ← صفحته بـ jo.shein.com
+//     (بالعربي وبالدولار): منها السعر الأصلي وأسعار الخيارات والمخزون. صفحة الأردن ما فيها وصف للمنتج ← الوصف من ar.shein.com.
+//     المنتج مش موجود بشي إن الأردن ← بياناته من ar/us بدون سعر (notJo) — ما منحط سعر من غير متجر.
 // تيمو: الصفحة تُرجع العنوان ووسوم meta، والسعر والألوان تُحمّل بالجافاسكربت → استخراج جزئي.
 
 const { fromHtml, cleanUrl, sourceOf, tidyImage } = require('../../extract.js');
@@ -118,19 +121,30 @@ function shareGoodsId(html) {
   return '';
 }
 
-// صفحة المنتج برقمه: الموقع العربي أولًا ثم الأمريكي (بعض المنتجات غير متوفرة في موقع)
-const SHEIN_SITES = ['https://ar.shein.com', 'https://us.shein.com'];
+// صفحة المنتج برقمه من شي إن الأردن (منها السعر والمخزون)، ومعها بالتوازي الموقع العربي للوصف (صفحة الأردن بلا وصف).
+// المنتج مش بشي إن الأردن ← العربي ثم الأمريكي (jo: false ← بدون سعر)
+const JO = 'https://jo.shein.com', AR = 'https://ar.shein.com', US = 'https://us.shein.com';
 async function sheinById(id, extra, timeLeft) {
-  for (const site of SHEIN_SITES) {
-    if (timeLeft() < 1500) break;
+  const get = async (site) => {
+    if (timeLeft() < 1500) return null;
     try {
       const p = await fetchPage(site + '/x-p-' + id + '.html', UA_PREVIEW, Math.min(timeLeft(), 6000), extra);
-      if (classify(p.html, p.finalUrl) !== 'ok') continue;
+      if (p.status >= 400 || classify(p.html, p.finalUrl) !== 'ok') return null;   // 404 = المنتج مش بهالموقع
       const d = fromHtml(p.html, p.finalUrl);
-      if (d.ok && d.title) return { page: p, data: d };
-    } catch (e) { /* الموقع التالي */ }
+      return d.ok && d.title && (d.price != null || d.skus.length) ? { page: p, data: d } : null;
+    } catch (e) { return null; }
+  };
+  const joP = get(JO), arP = get(AR);
+  const jo = await joP;
+  if (jo) {
+    if (!jo.data.description) {
+      const ar = await arP;
+      if (ar && ar.data.description) { jo.data.description = ar.data.description; jo.data.notes = jo.data.notes.filter(n => !/وصف/.test(n)); }
+    }
+    return Object.assign(jo, { jo: true });
   }
-  return null;
+  const other = (await arP) || (await get(US));
+  return other ? Object.assign(other, { jo: false }) : null;
 }
 
 // نقشات/ألوان شي إن: كل نقشة منتج مستقل (goods_id) بسعره — قائمتها في mainSaleAttribute.info بصفحة المنتج.
@@ -241,10 +255,20 @@ exports.handler = async (event) => {
 
     // شي إن: بصمة معاينة الروابط أولًا (تعطي الصفحة كاملة)، ثم كروم كاحتياط
     const uas = src === 'shein' ? [UA_PREVIEW, UA] : [UA];
-    // المتجر بالدولار: نطلب سعر شي إن بالدولار دائمًا (ar.shein.com يعطي ريال افتراضيًا)
-    const extra = src === 'shein' ? { Cookie: 'currency=USD' } : {};
-    let page = null, kind = 'empty', netErr = null;
-    for (const ua of uas) {
+    // المتجر بالدولار: نطلب سعر شي إن بالدولار دائمًا (شي إن الأردن يعطي دينار افتراضيًا) وبالعربي (لغة الأسماء والفئات)
+    const extra = src === 'shein' ? { Cookie: 'currency=USD', 'Accept-Language': 'ar' } : {};
+    const timeLeft = () => BUDGET_MS - (Date.now() - t0);
+    let page = null, kind = 'empty', netErr = null, data = null, jo = null, tried = '';
+
+    // شي إن: رابط فيه رقم المنتج ← صفحته بشي إن الأردن مباشرة
+    const directId = src === 'shein' ? ((cleaned.url.match(/-p-(\d{5,})/) || [])[1] || '') : '';
+    if (directId) {
+      tried = directId;
+      const got = await sheinById(directId, extra, timeLeft);
+      if (got) { page = got.page; kind = 'ok'; data = got.data; jo = got.jo; }
+    }
+
+    for (const ua of page ? [] : uas) {
       try {
         const p = await fetchPage(cleaned.url, ua, left(), extra);
         const k = classify(p.html, p.finalUrl);
@@ -264,18 +288,13 @@ exports.handler = async (event) => {
       });
     }
 
-    // شي إن: رابط مشاركة، أو صفحة بلا بيانات منتج → رقم المنتج → صفحة المنتج الحقيقية
-    let data = kind === 'ok' ? fromHtml(page.html, page.finalUrl) : null;
-    if (src === 'shein') {
-      const share = isShareLink(cleaned.url) || isShareLink(page.finalUrl || '');
-      const thin = !data || !data.ok || (data.price == null && !data.sizes.length && !data.colors.length && data.images.length <= 1);
-      if (share || thin) {
-        const id = (cleaned.url.match(/-p-(\d{5,})/) || [])[1] || (kind === 'ok' ? shareGoodsId(page.html) : '');
-        if (id) {
-          const timeLeft = () => BUDGET_MS - (Date.now() - t0);
-          const got = await sheinById(id, extra, timeLeft);
-          if (got) { page = got.page; kind = 'ok'; data = got.data; }
-        }
+    // شي إن: رابط مشاركة، أو صفحة مش من شي إن الأردن → رقم المنتج → صفحته بشي إن الأردن
+    if (!data && kind === 'ok') data = fromHtml(page.html, page.finalUrl);
+    if (src === 'shein' && jo == null) {
+      const id = (kind === 'ok' ? shareGoodsId(page.html) : '') || ((page.finalUrl || '').match(/-p-(\d{5,})/) || [])[1] || '';
+      if (id && id !== tried) {
+        const got = await sheinById(id, extra, timeLeft);
+        if (got) { page = got.page; kind = 'ok'; data = got.data; jo = got.jo; }
       }
     }
 
@@ -295,6 +314,13 @@ exports.handler = async (event) => {
     data = data || fromHtml(page.html, page.finalUrl);
     data.via = 'direct';
     data.source = src;
+
+    // السعر من شي إن الأردن فقط: صفحة من موقع تاني ← بدون سعر (ولا أسعار خيارات)، والأدمن بيكتبه أو بيعيد المحاولة
+    if (src === 'shein' && data.ok && jo !== true) {
+      data.price = null;
+      data.skus = (data.skus || []).map(v => Object.assign({}, v, { price: null }));
+      data.notJo = true;
+    }
 
     // شي إن: كل خيار/نقشة بسعره ومخزونه
     if (src === 'shein' && data.ok && data.price != null && (data.skus || []).length) {
@@ -323,7 +349,8 @@ exports.handler = async (event) => {
     if (!data.colors.length && !data.sizes.length) missing.push('الخيارات');
     if (missing.length) {
       data.partial = true;
-      data.error = 'استخراج جزئي — ناقص: ' + missing.join('، ');
+      data.error = data.notJo ? 'ما لقينا المنتج بشي إن الأردن — اكتب السعر يدويًا أو جرّب مرة تانية'
+        : 'استخراج جزئي — ناقص: ' + missing.join('، ');
       data.hint = HINTS.partial;
     }
     return reply(200, data);

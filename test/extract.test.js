@@ -257,6 +257,14 @@ console.log('\n[تصنيف] سلسلة تصنيف شي إن الحقيقية (ر
   eq('موقع آخر: BreadcrumbList بدون «Home» واسم المنتج', fromHtml(bc, 'https://x.com/p/1').categories.map(n => n.name), ['Kitchen', 'Mugs']);
 }
 
+console.log('\n[J] وصف الموقع العام (صفحات شي إن الأردن) مش وصف منتج');
+{
+  const { storeDesc } = require('../extract.js');
+  eq('عربي', storeDesc('من الأحذية إلى الملابس، ومن المعدات الرياضية إلى الإكسسوارات. يمكن العثور على جميع إلهام الموضة وأحدث الموديلات على موقع شي إن'), '');
+  eq('إنجليزي', storeDesc('From shoes to clothing, from sports equipment to accessories. All fashion inspiration & the latest trends can be found at SHEIN'), '');
+  ok('وصف منتج عادي ما بيتأثر', /^اكتشفوا أحدث قلادة/.test(storeDesc('اكتشفوا أحدث قلادة سوداء في شي إن، وتسوقوا قلادات نسائية.')));
+}
+
 console.log('\n[R] السعر الأصلي بدون عروض ولا تنزيلات');
 {
   const r = fromHtml(fix('shein-retail.html'), 'https://ar.shein.com/x-p-453108758.html');

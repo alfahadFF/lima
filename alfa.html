@@ -514,7 +514,7 @@ async function oneGo() {
       const j = await r.json().catch(() => ({}));
       if (j.ok) {
         previewImport(j); applyImport(j);
-        msg.textContent = j.partial ? 'جلب جزئي — أكمل الناقص يدويًا.' : 'تم الجلب ✓';
+        msg.textContent = j.partial ? (j.notJo ? j.error : 'جلب جزئي — أكمل الناقص يدويًا.') : 'تم الجلب ✓';
         return;
       }
       // فشل → نطلب خطوة واحدة فقط: انسخ نص الصفحة
@@ -686,7 +686,8 @@ function importVariants(j, base, add) {
 async function refreshOne(p) {
   const partial = x => x.patterns && x.patterns.priced < x.patterns.total;
   let j = await fetchImport(p.source_url);
-  if (!j.ok || partial(j)) j = await fetchImport(p.source_url);   // محاولة ثانية
+  if (!j.ok || partial(j) || j.notJo) j = await fetchImport(p.source_url);   // محاولة ثانية
+  if (j.ok && j.notJo) throw new Error('مش موجود بشي إن الأردن');
   if (!j.ok || j.price == null) throw new Error('ما انجلب');
   if (partial(j)) throw new Error('نقشات ناقصة');
   if (String(j.currency || 'USD').toUpperCase() !== 'USD') throw new Error('السعر مش بالدولار');

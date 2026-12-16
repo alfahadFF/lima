@@ -33,7 +33,7 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
   eq('السعر', r.body.price, 18.5);
   eq('الطريقة', r.body.via, 'direct');
   ok('صور', r.body.images.length >= 3, r.body.images.length);
-  eq('صفحة نظيفة (utm محذوف)', r.body.url, 'https://www.shein.com/Floral-Print-Midi-Dress-p-12345678.html');
+  eq('رابط شي إن ← صفحة المنتج بشي إن الأردن (بلا utm)', r.body.url, 'https://jo.shein.com/x-p-12345678.html');
 
   console.log('\n[2] تيمو');
   pageHtml = fix('temu-rawdata.html');
@@ -97,16 +97,19 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
 
   console.log('\n[6] شي إن: بصمة معاينة الروابط أولًا، ثم كروم كاحتياط');
   {
-    const seen = [];
+    const seen = [], urls = [];
     global.fetch = async (url, opts) => {
       if (String(url).includes('/auth/v1/user')) return new Response('{}', { status: 200 });
-      seen.push(opts.headers['User-Agent']); seen.cookie = opts.headers.Cookie;
+      seen.push(opts.headers['User-Agent']); seen.cookie = opts.headers.Cookie; seen.lang = opts.headers['Accept-Language']; urls.push(String(url));
       return new Response(fix('shein-productgroup.html'), { status: 200 });
     };
     r = await call({ url: 'https://ar.shein.com/x-p-28052129.html' });
     eq('يطلب السعر بالدولار', seen.cookie, 'currency=USD');
+    eq('وبالعربي (شي إن الأردن بيعطي إنجليزي حسب اللغة)', seen.lang, 'ar');
     eq('أول طلب ببصمة المعاينة', seen[0], 'Twitterbot/1.0');
-    eq('طلب واحد يكفي', seen.length, 1);
+    eq('صفحة شي إن الأردن + العربي للوصف (بالتوازي)', urls, ['https://jo.shein.com/x-p-28052129.html', 'https://ar.shein.com/x-p-28052129.html']);
+    eq('الطلبين ببصمة المعاينة', seen, ['Twitterbot/1.0', 'Twitterbot/1.0']);
+    eq('من شي إن الأردن', r.body.notJo, undefined);
     eq('ok', r.body.ok, true);
     eq('ليس جزئيًا', r.body.partial, undefined);
     ok('مقاسات وألوان', r.body.sizes.length === 4 && r.body.colors.length === 1, JSON.stringify([r.body.sizes, r.body.colors]));
@@ -119,8 +122,10 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
       return new Response(fix('shein-jsonld.html'), { status: 200 });
     };
     r = await call({ url: 'https://us.shein.com/x-p-12345678.html' });
-    eq('محاولتان (معاينة ثم كروم)', seen.length, 2);
+    eq('مواقع شي إن الثلاثة بالمعاينة ثم الرابط نفسه (معاينة ثم كروم)', seen.length, 5);
     eq('ok عبر كروم', r.body.ok, true);
+    eq('…بس مش من شي إن الأردن ← بدون سعر', [r.body.price, r.body.notJo, r.body.partial], [null, true, true]);
+    ok('رسالة شي إن الأردن', /الأردن/.test(r.body.error || ''), r.body.error);
 
     seen.length = 0;
     global.fetch = async (url, opts) => {
@@ -136,12 +141,13 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
   {
     const gone = '<html><head><title>[goods_name] | SHEIN USA</title></head><body>' + 'x'.repeat(900) + '</body></html>';
     let asked = [];
-    const mock = (arHas = true) => async (url, opts) => {
+    const mock = (arHas = true, joHas = true) => async (url, opts) => {
       const u = String(url);
       if (u.includes('/auth/v1/user')) return new Response('{}', { status: 200 });
       asked.push(u);
       if (u.startsWith('https://onelink.shein.com/')) return new Response(fix('shein-onelink.html'), { status: 200 });
       if (u.includes('/h5/sharejump/appjump')) return new Response(fix('shein-appjump.html'), { status: 200 });
+      if (u === 'https://jo.shein.com/x-p-77417590.html') return joHas ? new Response(fix('shein-productgroup.html'), { status: 200 }) : new Response('<html><head><title>ملابس نسائية ورجالية، تسوق الموضة على الموقع | شي إن</title></head><body>' + 'x'.repeat(900) + '</body></html>', { status: 404 });
       if (u === 'https://ar.shein.com/x-p-77417590.html') return new Response(arHas ? fix('shein-productgroup.html') : gone, { status: 200 });
       if (u === 'https://us.shein.com/x-p-77417590.html') return new Response(fix('shein-productgroup.html'), { status: 200 });
       return new Response(gone, { status: 200 });
@@ -150,7 +156,8 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
     // ① رسالة onelink كما ينسخها التطبيق (اسم طويل + جملة + رابط)
     global.fetch = mock(); asked = [];
     r = await call({ url: 'Rom&nd JUICY Long-Lasting Lip Glaze 12 Cherry Bomb, Breathable Hydrating Film Fusion I discovered amazing products on SHEIN.com, come check them out! https://onelink.shein.com/58/66o0szw7pv1q?shc=2_RsXvL2FkE4k' });
-    eq('onelink: طلب الرابط ثم صفحة المنتج بالرقم من deeplink', asked, ['https://onelink.shein.com/58/66o0szw7pv1q?shc=2_RsXvL2FkE4k', 'https://ar.shein.com/x-p-77417590.html']);
+    eq('onelink: طلب الرابط ثم صفحة المنتج بالرقم من deeplink بشي إن الأردن (+العربي للوصف)', asked, ['https://onelink.shein.com/58/66o0szw7pv1q?shc=2_RsXvL2FkE4k', 'https://jo.shein.com/x-p-77417590.html', 'https://ar.shein.com/x-p-77417590.html']);
+    eq('رابط المنتج المحفوظ = شي إن الأردن', r.body.url, 'https://jo.shein.com/x-p-77417590.html');
     eq('ok', r.body.ok, true);
     eq('ليس جزئيًا', r.body.partial, undefined);
     ok('صور كثيرة لا صورة واحدة', r.body.images.length >= 5, r.body.images.length);
@@ -161,14 +168,23 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
     global.fetch = mock(); asked = [];
     r = await call({ url: 'http://api-shein.shein.com/h5/sharejump/appjump?link=RsXvL2FkE4k_8&localcountry=TW&url_from=GM74806974455' });
     ok('appjump بـ https', /^https:\/\/api-shein\.shein\.com\/h5\/sharejump\/appjump/.test(asked[0] || ''), asked[0]);
-    eq('appjump: صفحة المنتج بالرقم من shareInfo.id', asked[1], 'https://ar.shein.com/x-p-77417590.html');
+    eq('appjump: صفحة المنتج بالرقم من shareInfo.id بشي إن الأردن', asked[1], 'https://jo.shein.com/x-p-77417590.html');
     eq('ok كامل', [r.body.ok, r.body.partial], [true, undefined]);
 
-    // ③ المنتج غير متوفر في الموقع العربي → الأمريكي
-    global.fetch = mock(false); asked = [];
+    // ③ المنتج مش موجود بشي إن الأردن (404) → بياناته من العربي، بدون سعر
+    global.fetch = mock(true, false); asked = [];
     r = await call({ url: 'https://onelink.shein.com/58/66o0szw7pv1q?shc=2_RsXvL2FkE4k' });
-    eq('ثم us.shein.com', asked.slice(1), ['https://ar.shein.com/x-p-77417590.html', 'https://us.shein.com/x-p-77417590.html']);
-    eq('ok', r.body.ok, true);
+    eq('الأردن ثم العربي', asked.slice(1), ['https://jo.shein.com/x-p-77417590.html', 'https://ar.shein.com/x-p-77417590.html']);
+    eq('ok بدون سعر (مش من شي إن الأردن)', [r.body.ok, r.body.price, r.body.notJo, r.body.partial], [true, null, true, true]);
+    ok('ولا أسعار خيارات', (r.body.skus || []).length > 0 && r.body.skus.every(v => v.price === null), JSON.stringify(r.body.skus));
+    ok('الرسالة: مش موجود بشي إن الأردن', /الأردن/.test(r.body.error || ''), r.body.error);
+    ok('والباقي موجود (صور ومقاسات)', r.body.images.length >= 5 && r.body.sizes.length === 4, JSON.stringify([r.body.images.length, r.body.sizes]));
+
+    // ③ب لا بالأردن ولا بالعربي → الأمريكي (بدون سعر برضو)
+    global.fetch = mock(false, false); asked = [];
+    r = await call({ url: 'https://onelink.shein.com/58/66o0szw7pv1q?shc=2_RsXvL2FkE4k' });
+    eq('ثم us.shein.com', asked.slice(1), ['https://jo.shein.com/x-p-77417590.html', 'https://ar.shein.com/x-p-77417590.html', 'https://us.shein.com/x-p-77417590.html']);
+    eq('ok بدون سعر', [r.body.ok, r.body.price, r.body.notJo], [true, null, true]);
 
     // ④ صفحة مشاركة بلا رقم منتج → ما فيها (جزئي) كما كان
     global.fetch = async (url) => {
@@ -186,14 +202,14 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
     global.fetch = async (url, opts) => {
       const u = String(url);
       if (u.includes('/auth/v1/user')) return new Response('{}', { status: 200 });
-      asked.push([u, opts.headers['User-Agent'], opts.headers.Cookie]);
-      if (u === 'https://ar.shein.com/x-p-453530243.html') return new Response(fix('shein-ar-pattern-a.html'), { status: 200 });
-      if (u === 'https://ar.shein.com/x-p-453108758.html') { if (failB) throw new Error('timeout'); return new Response(fix('shein-ar-pattern-b.html'), { status: 200 }); }
+      asked.push([u, opts.headers['User-Agent'], opts.headers.Cookie, opts.headers['Accept-Language']]);
+      if (u === 'https://jo.shein.com/x-p-453530243.html') return new Response(fix('shein-ar-pattern-a.html'), { status: 200 });
+      if (u === 'https://jo.shein.com/x-p-453108758.html') { if (failB) throw new Error('timeout'); return new Response(fix('shein-ar-pattern-b.html'), { status: 200 }); }
       return new Response('', { status: 404 });
     };
     r = await call({ url: 'https://ar.shein.com/x-p-453530243.html' });
-    eq('جلب النقشة الثانية', asked.map(a => a[0]), ['https://ar.shein.com/x-p-453530243.html', 'https://ar.shein.com/x-p-453108758.html']);
-    eq('ببصمة المعاينة وبالدولار', [asked[1][1], asked[1][2]], ['Twitterbot/1.0', 'currency=USD']);
+    eq('جلب النقشة الثانية من شي إن الأردن', asked.map(a => a[0]), ['https://jo.shein.com/x-p-453530243.html', 'https://ar.shein.com/x-p-453530243.html', 'https://jo.shein.com/x-p-453108758.html']);
+    eq('ببصمة المعاينة وبالدولار وبالعربي', asked[2].slice(1), ['Twitterbot/1.0', 'currency=USD', 'ar']);
     eq('نقشتان وصلتا', r.body.patterns, { total: 2, priced: 2 });
     eq('4 خيارات بأسعارها ومخزونها', r.body.skus.map(v => [v.color, v.size, v.price, v.inStock]), [
       ['متعدد الألوان', null, 13.18, true], ['قطعتين (رمادي ذهبي + شاي ذهبي)', null, 15.17, true],
@@ -217,8 +233,43 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
       return new Response(fix('shein-productgroup.html'), { status: 200 });
     };
     r = await call({ url: 'https://us.shein.com/x-p-28052129.html' });
-    eq('نقشة واحدة ← بلا جلب إضافي', asked.length, 1);
+    eq('نقشة واحدة ← بلا جلب إضافي (الأردن + العربي للوصف فقط)', asked, ['https://jo.shein.com/x-p-28052129.html', 'https://ar.shein.com/x-p-28052129.html']);
     eq('المقاسات بأسعارها', r.body.skus.map(v => [v.color, v.size, v.price]), [['Khaki', 'XL', 63.08], ['Khaki', 'L', 63.08], ['Khaki', 'M', 63.08], ['Khaki', 'S', 63.08]]);
+  }
+
+
+  console.log('\n[9] شي إن الأردن: السعر من الأردن، والوصف من الموقع العربي (صفحة الأردن بلا وصف)');
+  {
+    const arPage = fix('shein-ar-pattern-a.html');
+    // صفحة الأردن الحقيقية: وصف JSON-LD فاضي + وصف الموقع العام + سعر مختلف
+    const joPage = arPage.replace(/"description":"[^"]*"/g, '"description":""')
+      .replace(/<meta name="description" content="[^"]*"/, '<meta name="description" content="من الأحذية إلى الملابس، ومن المعدات الرياضية إلى الإكسسوارات. يمكن العثور على جميع إلهام الموضة وأحدث الموديلات على موقع شي إن"')
+      .replace(/"price":"13\.18"/g, '"price":"9.17"');
+    const asked = [];
+    global.fetch = async (url, opts) => {
+      const u = String(url);
+      if (u.includes('/auth/v1/user')) return new Response('{}', { status: 200 });
+      asked.push(u);
+      if (u === 'https://jo.shein.com/x-p-453530243.html') return new Response(joPage, { status: 200 });
+      if (u === 'https://ar.shein.com/x-p-453530243.html') return new Response(arPage, { status: 200 });
+      return new Response('', { status: 404 });
+    };
+    r = await call({ url: 'https://ar.shein.com/x-p-453530243.html' });
+    eq('السعر من شي إن الأردن', r.body.price, 9.17);
+    ok('الوصف من الموقع العربي (مش وصف الموقع العام)', /^اكتشفوا أحدث نظارات شمسية/.test(r.body.description) && !/الأحذية|شي إن/.test(r.body.description), r.body.description);
+    ok('بدون ملاحظة «لا يوجد وصف»', !(r.body.notes || []).some(n => /وصف/.test(n)), JSON.stringify(r.body.notes));
+    eq('ليس جزئيًا', [r.body.partial, r.body.notJo], [undefined, undefined]);
+
+    // العربي ما وصل ← بلا وصف (ولا وصف الموقع العام)
+    global.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes('/auth/v1/user')) return new Response('{}', { status: 200 });
+      if (u === 'https://jo.shein.com/x-p-453530243.html') return new Response(joPage, { status: 200 });
+      throw new Error('timeout');
+    };
+    r = await call({ url: 'https://ar.shein.com/x-p-453530243.html' });
+    eq('العربي ما وصل ← السعر من الأردن برضو', [r.body.ok, r.body.price], [true, 9.17]);
+    eq('…والوصف فاضي (مش «من الأحذية…»)', r.body.description, '');
   }
 
   global.fetch = realFetch;
