@@ -79,37 +79,43 @@ const call = async () => { calls = []; const r = await handler({ httpMethod: 'GE
   console.log('\n[6] قرار الهامش 2.5% (decide)');
   const t0 = new Date('2026-12-16T15:00:00Z'), t1 = new Date('2026-12-20T09:00:00Z');
   let d = decide(null, 158.75, 0.025, t0);
-  eq('أول مرة: سعر المتجر = 158.75 × 1.025 = 162.72', [d.changed, d.state.anchor, d.state.rate, d.state.since], [true, 158.75, 162.72, t0.toISOString()]);
+  eq('أول مرة: 158.75 × 1.025 = 162.72 ← سعر المتجر 163 (بدون كسور، لفوق)', [d.changed, d.state.anchor, d.state.rate, d.state.since], [true, 158.75, 163, t0.toISOString()]);
   const st = d.state;
-  eq('الشارع 160 / 162.7 / 154.8 ← ثابت (جوّا الهامش)', [160, 162.7, 154.8].map(s => [decide(st, s, 0.025, t1).changed, decide(st, s, 0.025, t1).state.rate]), [[false, 162.72], [false, 162.72], [false, 162.72]]);
-  d = decide(st, 162.8, 0.025, t1);
-  eq('الشارع 162.8 (فوق سعر المتجر) ← تثبيت جديد 166.87', [d.changed, d.state.anchor, d.state.rate, d.state.since], [true, 162.8, 166.87, t1.toISOString()]);
-  d = decide(st, 154.7, 0.025, t1);
-  eq('الشارع 154.7 (تحت 158.75 − 2.5% = 154.78) ← تثبيت جديد 158.57', [d.changed, d.state.anchor, d.state.rate], [true, 154.7, 158.57]);
+  eq('الشارع 160 / 162.75 / 163 / 154.25 / 154 ← ثابت على 163', [160, 162.75, 163, 154.25, 154].map(s => [decide(st, s, 0.025, t1).changed, decide(st, s, 0.025, t1).state.rate]), [[false, 163], [false, 163], [false, 163], [false, 163], [false, 163]]);
+  d = decide(st, 163.25, 0.025, t1);
+  eq('الشارع 163.25 (فوق سعر المتجر) ← تثبيت جديد: 167.33 ← 168', [d.changed, d.state.anchor, d.state.rate, d.state.since], [true, 163.25, 168, t1.toISOString()]);
+  d = decide(st, 153.75, 0.025, t1);
+  eq('الشارع 153.75 (تحت 154) ← تثبيت جديد: 157.59 ← 158', [d.changed, d.state.anchor, d.state.rate], [true, 153.75, 158]);
   d = decide({ ...st, margin: 0.02 }, 160, 0.025, t1);
-  eq('الهامش تغيّر ← نفس التثبيت بالهامش الجديد (وينحفظ)', [d.changed, d.state.anchor, d.state.rate, d.state.since], [true, 158.75, 162.72, t0.toISOString()]);
-  eq('ذاكرة خربانة ← تثبيت جديد', [decide({ anchor: 'x' }, 158.75, 0.025, t0).changed, decide({}, 158.75, 0.025, t0).state.rate], [true, 162.72]);
+  eq('الهامش تغيّر ← نفس التثبيت بالهامش الجديد (وينحفظ)', [d.changed, d.state.anchor, d.state.rate, d.state.since], [true, 158.75, 163, t0.toISOString()]);
+  d = decide({ anchor: 158.75, rate: 162.72, margin: 0.025, since: t0.toISOString() }, 159, 0.025, t1);
+  eq('سعر محفوظ قديم بكسور (162.72) ← 163 بنفس التثبيت ووقته (وينحفظ)', [d.changed, d.state.anchor, d.state.rate, d.state.since], [true, 158.75, 163, t0.toISOString()]);
+  eq('كل الأسعار أعداد صحيحة', [150, 151.3, 158.75, 160, 163.25, 200.01].every(s => Number.isInteger(decide(null, s).state.rate)), true);
+  eq('ذاكرة خربانة ← تثبيت جديد', [decide({ anchor: 'x' }, 158.75, 0.025, t0).changed, decide({}, 158.75, 0.025, t0).state.rate], [true, 163]);
 
   console.log('\n[7] الهامش مع الدالة كاملة (الأسعار ما بتتغير كل نص ساعة)');
   reset(); routes = { lirascope: usd(158.75), 'sp-today': { body: page } };
   r = await call();
   const since0 = r.body.since;
-  eq('أول طلب: سعر المتجر 162.72 + انحفظ', [r.body.rate, r.body.street, r.body.anchor, r.body.up, r.body.down, writes], [162.72, 158.75, 158.75, 162.72, 154.78, 1]);
-  for (const s of [159.5, 161, 157, 162.5, 155]) {
+  eq('أول طلب: سعر المتجر 163، حدود 163 / 154 + انحفظ', [r.body.rate, r.body.street, r.body.anchor, r.body.up, r.body.down, writes], [163, 158.75, 158.75, 163, 154, 1]);
+  for (const s of [159.5, 161, 157, 162.75, 155, 154]) {
     routes.lirascope = usd(s); r = await call();
-    eq(`  الشارع ${s} ← سعر المتجر ثابت 162.72 وما في كتابة`, [r.body.rate, r.body.street, r.body.since === since0, writes], [162.72, s, true, 1]);
+    eq(`  الشارع ${s} ← سعر المتجر ثابت 163 وما في كتابة`, [r.body.rate, r.body.street, r.body.since === since0, writes], [163, s, true, 1]);
   }
   routes.lirascope = usd(163.25); r = await call();
-  eq('الشارع 163.25 ← تثبيت جديد 167.33', [r.body.rate, r.body.anchor, r.body.since !== since0, writes], [167.33, 163.25, true, 2]);
+  eq('الشارع 163.25 ← تثبيت جديد 168', [r.body.rate, r.body.anchor, r.body.since !== since0, r.body.up, r.body.down, writes], [168, 163.25, true, 168, 159, 2]);
   routes.lirascope = usd(164); r = await call();
-  eq('الشارع 164 ← ثابت على 167.33', [r.body.rate, writes], [167.33, 2]);
-  routes.lirascope = usd(159); r = await call();
-  eq('الشارع نزل لـ 159 (تحت 163.25 − 2.5% = 159.17) ← 162.98', [r.body.rate, r.body.anchor, writes], [162.98, 159, 3]);
+  eq('الشارع 164 ← ثابت على 168', [r.body.rate, writes], [168, 2]);
+  routes.lirascope = usd(158.75); r = await call();
+  eq('الشارع نزل لـ 158.75 (تحت 159) ← 163', [r.body.rate, r.body.anchor, writes], [163, 158.75, 3]);
 
   console.log('\n[8] المصادر واقفة');
   routes = { lirascope: { throw: true }, 'sp-today': { status: 403, body: 'blocked' } };
   r = await call();
-  eq('في سعر مثبّت ← نفس السعر (162.98) والزبون ما بيحس', [r.status, r.body.ok, r.body.rate, r.body.street, writes], [200, true, 162.98, null, 3]);
+  eq('في سعر مثبّت ← نفس السعر (163) والزبون ما بيحس', [r.status, r.body.ok, r.body.rate, r.body.street, writes], [200, true, 163, null, 3]);
+  mem = { anchor: 158.75, rate: 162.72, margin: 0.025, since: '2026-12-16T17:33:45.421Z' };
+  r = await call();
+  eq('…ولو المحفوظ قديم بكسور (162.72) ← 163', [r.status, r.body.rate, r.body.up, r.body.down], [200, 163, 163, 154]);
   reset();
   r = await call();
   eq('ولا سعر مثبّت ← 502 بدون تخزين (المتجر يكمل بآخر سعر عنده)', [r.status, r.body.ok, r.headers['Cache-Control']], [502, false, 'no-store']);
@@ -120,15 +126,15 @@ const call = async () => { calls = []; const r = await handler({ httpMethod: 'GE
   await call();
   routes = { lirascope: usd(151, old), 'sp-today': { status: 503, body: '' } };
   r = await call();
-  eq('LiraScope عمره 5 أيام (151) والتاني واقف ← يضل 162.72 بدون كتابة', [r.status, r.body.rate, r.body.anchor, r.body.street, writes], [200, 162.72, 158.75, 151, 1]);
+  eq('LiraScope عمره 5 أيام (151) والتاني واقف ← يضل 163 بدون كتابة', [r.status, r.body.rate, r.body.anchor, r.body.street, writes], [200, 163, 158.75, 151, 1]);
   reset(); routes = { lirascope: usd(151, old), 'sp-today': { status: 503, body: '' } };
   r = await call();
-  eq('أول مرة وما في غير القديم ← نثبّت عليه (أحسن من ولا شي)', [r.body.rate, r.body.stale, writes], [154.78, true, 1]);
+  eq('أول مرة وما في غير القديم ← نثبّت عليه (أحسن من ولا شي): 154.78 ← 155', [r.body.rate, r.body.stale, writes], [155, true, 1]);
 
   console.log('\n[10] ذاكرة Netlify Blobs مش شغالة');
   reset(); storeBroken = true; routes = { lirascope: usd(158.75), 'sp-today': { body: page } };
   r = await call();
-  eq('الشارع + الهامش (162.72) بدون ثبات، مع تنبيه', [r.status, r.body.rate, r.body.stateless, /blobs:/.test(r.body.warn)], [200, 162.72, true, true]);
+  eq('الشارع + الهامش (163) بدون ثبات، مع تنبيه', [r.status, r.body.rate, r.body.stateless, /blobs:/.test(r.body.warn)], [200, 163, true, true]);
 
   console.log('\n' + (fail ? '❌ فشل ' + fail + ' / نجح ' + pass : '✅ كل الاختبارات ناجحة (' + pass + ')'));
   process.exit(fail ? 1 : 0);

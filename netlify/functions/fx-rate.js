@@ -22,17 +22,25 @@ const valid = v => typeof v === 'number' && isFinite(v) && v >= MIN && v <= MAX;
 const num = s => parseFloat(String(s).replace(/,/g, ''));
 const r2 = v => Math.round(+(v * 100).toFixed(6)) / 100;   // 154.775 ← 154.78 (بدون خطأ الفاصلة العائمة)
 
+// بدون كسور: سعر المتجر عدد صحيح لفوق (162.72 ← 163، حتى الهامش ما ينقص عن 2.5%)،
+// وحد النزول عدد صحيح لتحت (154.78 ← 154، حتى ما يتغير السعر بأقل من 2.5%)
+const rateOf = (anchor, m) => Math.ceil(r2(anchor * (1 + m)));
+const downOf = (anchor, m) => Math.floor(r2(anchor * (1 - m)));
+
 // قرار الهامش: state = { anchor (سعر الشارع وقت التثبيت), rate (سعر المتجر), margin, since }
 function decide(state, street, m = MARGIN, now = new Date()) {
-  const fresh = why => ({ state: { anchor: street, rate: r2(street * (1 + m)), margin: m, since: now.toISOString() }, changed: true, why });
+  const fresh = why => ({ state: { anchor: street, rate: rateOf(street, m), margin: m, since: now.toISOString() }, changed: true, why });
   if (!state || !valid(state.anchor) || !valid(state.rate)) return fresh('أول تثبيت');
   let changed = false, why = '';
-  if (state.margin !== m) { state = { ...state, margin: m, rate: r2(state.anchor * (1 + m)) }; changed = true; why = 'الهامش تغيّر'; }   // نفس التثبيت
+  const want = rateOf(state.anchor, m);
+  if (state.margin !== m || state.rate !== want) {          // نفس التثبيت: الهامش تغيّر، أو سعر محفوظ بكسور (162.72 ← 163)
+    state = { ...state, margin: m, rate: want }; changed = true; why = 'نفس التثبيت بسعر صحيح';
+  }
   if (street > state.rate) return fresh('الشارع طلع فوق سعر المتجر');
-  if (street < state.anchor * (1 - m)) return fresh('الشارع نزل أكتر من الهامش');
+  if (street < downOf(state.anchor, m)) return fresh('الشارع نزل أكتر من الهامش');
   return { state, changed, why };
 }
-const bounds = st => ({ up: st.rate, down: r2(st.anchor * (1 - (st.margin ?? MARGIN))) });
+const bounds = st => ({ up: st.rate, down: downOf(st.anchor, st.margin ?? MARGIN) });
 
 // ذاكرة التثبيت: Netlify Blobs (متجر عام للموقع، بيضل بين النشرات)
 exports.makeStore = (event) => {
@@ -111,9 +119,11 @@ exports.handler = async (event) => {
   const fixed = !!(state && valid(state.rate) && valid(state.anchor));
 
   // المصادر واقفة، أو سعرها قديم ← السعر المثبّت نفسه (سعر قديم ما بيغيّر التثبيت)
-  if (fixed && (!street || street.stale))
-    return reply(200, { ok: true, rate: state.rate, street: street ? street.rate : null, anchor: state.anchor, margin: state.margin,
-      since: state.since, ...bounds(state), warn: errors.join(' | ') }, true);
+  if (fixed && (!street || street.stale)) {
+    const st = { ...state, rate: rateOf(state.anchor, state.margin ?? MARGIN) };   // حتى لو محفوظ بكسور
+    return reply(200, { ok: true, rate: st.rate, street: street ? street.rate : null, anchor: st.anchor, margin: st.margin,
+      since: st.since, ...bounds(st), warn: errors.join(' | ') }, true);
+  }
   if (!street) return reply(502, { ok: false, error: errors.join(' | ') }, false);
 
   const d = decide(state, street.rate);

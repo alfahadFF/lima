@@ -190,8 +190,9 @@ async function loadCats() {
     FX.rate = j.rate;
     const t = s => s ? new Date(s).toLocaleString('en-GB', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
     const pct = Math.round((j.margin ?? 0.025) * 1000) / 10;
-    $('#fx-msg').innerHTML = `سعر الدولار بالمتجر: <b>${esc(j.rate)} ل.س</b> (سعر الشارع ${esc(j.anchor)} + هامش ${pct}%، ثابت من ${esc(t(j.since))})<br>`
-      + `سعر الشارع الآن: ${j.street ? esc(j.street) : 'ما وصل — السعر الثابت شغال'} — بيتغير لحاله إذا صار فوق ${esc(j.up)} أو تحت ${esc(j.down)} — مثال: $10 = ${fmtSyp(sypOf(10))}`
+    const n = v => esc(Math.round(v));   // بدون كسور
+    $('#fx-msg').innerHTML = `سعر الدولار بالمتجر: <b>${n(j.rate)} ل.س</b> (سعر الشارع ≈${n(j.anchor)} + هامش ${pct}%، ثابت من ${esc(t(j.since))})<br>`
+      + `سعر الشارع الآن: ${j.street ? '≈' + n(j.street) : 'ما وصل — السعر الثابت شغال'} — بيتغير لحاله إذا صار فوق ${n(j.up)} أو تحت ${n(j.down)} — مثال: $10 = ${fmtSyp(sypOf(10))}`
       + (j.stateless ? '<br>⚠ الثبات مش شغال حاليًا (ذاكرة Netlify) — السعر = الشارع + الهامش' : '');
   } catch (e) { $('#fx-msg').textContent = 'تعذر جلب سعر الدولار الآن — المتجر يكمل بآخر سعر محفوظ'; }
 })();
