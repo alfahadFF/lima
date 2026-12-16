@@ -55,6 +55,8 @@ textarea.in{min-height:96px;resize:vertical}
 .cats{display:grid;gap:4px}
 .chips.sub .chip{padding:5px 14px;font-size:.9rem;background:var(--surface)}
 .chips.sub .chip[aria-pressed=true]{background:var(--rose);border-color:var(--rose);color:#fff}
+.sortby{display:flex;align-items:center;gap:8px;justify-self:start;color:var(--muted);font-size:.92rem}
+.sortby .in{width:auto;padding:7px 12px;border-radius:999px;color:var(--ink);cursor:pointer}
 .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:26px 14px;padding:16px 0 48px}
 @media(min-width:640px){.grid{grid-template-columns:repeat(3,1fr)}}
 @media(min-width:900px){.grid{grid-template-columns:repeat(4,1fr);gap:32px 18px}}

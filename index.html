@@ -24,6 +24,13 @@
   <div class="tools">
     <input class="in" id="q" type="search" placeholder="ابحث بالاسم أو بالكود" aria-label="بحث">
     <div class="cats" id="chips"></div>
+    <label class="sortby"><span>ترتيب:</span>
+      <select class="in" id="sort" aria-label="ترتيب المنتجات">
+        <option value="new">الأحدث</option>
+        <option value="asc">السعر: من الأقل للأعلى</option>
+        <option value="desc">السعر: من الأعلى للأقل</option>
+      </select>
+    </label>
   </div>
   <div class="grid" id="grid"></div>
 </main>
@@ -47,7 +54,7 @@
   if (p.error || c.error) { grid.innerHTML = empty('تعذر تحميل المنتجات. حاول مرة ثانية.'); return; }
 
   const all = p.data, cats = c.data;
-  let path = [], q = '';   // path: الفئات المختارة من الرئيسية للفرعية
+  let path = [], q = '', sort = $('#sort').value;   // path: الفئات المختارة من الرئيسية للفرعية · sort: الأحدث / السعر تصاعدي / تنازلي
 
   // فئات شجرية مثل شي إن: الـ slug «t-3631-1765-…» = مسار التصنيف، والأب = أقرب مسار أقصر موجود
   const bySlug = new Map(cats.map(x => [x.slug, x]));
@@ -74,6 +81,11 @@
   function render() {
     const cat = path[path.length - 1];
     const list = all.filter(x => (!cat || inside(x.category_id, cat)) && (!q || (x.title + ' ' + x.code).toLowerCase().includes(q)));
+    // الترتيب بالسعر ضمن التصنيف المختار أو الكل (ومع البحث). نفس السعر ← الأحدث أولاً، وأي منتج بلا سعر بالآخر
+    if (sort === 'asc' || sort === 'desc') {
+      const k = sort === 'asc' ? 1 : -1, pr = x => x.final_price == null ? NaN : Number(x.final_price);
+      list.sort((a, b) => { const x = pr(a), y = pr(b); return isNaN(x) ? (isNaN(y) ? 0 : 1) : isNaN(y) ? -1 : (x - y) * k; });
+    }
     grid.innerHTML = list.length ? list.map(x => {
       const im = imgOf(x.product_images);
       return `<a class="item" href="product.html?c=${encodeURIComponent(x.code)}">
@@ -88,6 +100,7 @@
     chips(); render();
   });
   $('#q').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); render(); });
+  $('#sort').addEventListener('change', e => { sort = e.target.value; render(); });
   window.addEventListener('currency', render);
   chips(); render();
 })();
