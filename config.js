@@ -4,26 +4,28 @@ window.CONFIG = {
   SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd2Ym9nZnlmbWtvaGVwbXVrcW13Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIxODU3NDksImV4cCI6MjEwNzc2MTc0OX0.A-84w91IS7XZbNlWRRBdXCpoMJFgcfGP8LKYdJqSNV0",
   WHATSAPP_NUMBER: "963998747936", // رقمك اللي بيستقبل الطلبات، بصيغة دولية بدون + أو 00
   CURRENCY: "$",
+  // سعر الدولار بالليرة السورية الجديدة — احتياطي فقط؛ السعر الفعلي تحدده من لوحة التحكم (تبويب المنتجات)
+  USD_SYP: 159.5,
   STORE_NAME: "شي ان ليمار ستور",
   DELIVERY_NOTE: "", // مثال: مدة التوصيل المتوقعة. اتركه فارغاً لإخفائه
   CART_NOTE: "السعر النهائي وتكلفة الشحن نؤكدها معك على واتساب."
 };
 
-// بناء رابط واتساب للسلة: كود المنتج + لون/مقاس + كمية + سعر
+// بناء رابط واتساب للسلة: كود المنتج + لون/مقاس + كمية + سعر (بالعملة اللي اختارها الزبون: ليرة أو دولار)
 window.buildWhatsAppLink = function (items, customer) {
   const lines = ["طلب جديد:", ""];
   let total = 0;
   items.forEach((it, i) => {
-    const sub = it.price * it.qty;
+    const sub = lineTotal(it.price, it.qty);
     total += sub;
     lines.push(
       `${i + 1}) كود: ${it.code}` +
       (it.color ? ` | اللون: ${it.color}` : "") +
       (it.size ? ` | المقاس: ${it.size}` : "") +
-      ` | الكمية: ${it.qty} | ${sub}${CONFIG.CURRENCY}`
+      ` | الكمية: ${it.qty} | ${showAmount(sub)}`
     );
   });
-  lines.push("", `الإجمالي: ${total}${CONFIG.CURRENCY}`);
+  lines.push("", `الإجمالي: ${showAmount(total)}`);
   if (customer) {
     lines.push("", `الاسم: ${customer.name}`, `المدينة: ${customer.city}`);
   }

@@ -40,7 +40,10 @@
 
     <div id="t-products">
       <div class="tools"><input class="in" id="q" type="search" placeholder="ابحث بالكود أو الاسم" aria-label="بحث">
-        <div><button class="btn sm ghost" id="refresh" type="button">تحديث المنتجات من شي إن</button> <span class="muted" id="refresh-msg"></span></div></div>
+        <div><button class="btn sm ghost" id="refresh" type="button">تحديث المنتجات من شي إن</button> <span class="muted" id="refresh-msg"></span></div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px"><label for="fx-rate"><b>سعر الدولار بالليرة السورية</b></label>
+          <input class="in" id="fx-rate" type="number" step="0.01" min="0" inputmode="decimal" style="width:120px">
+          <button class="btn sm" id="fx-save" type="button">حفظ</button> <span class="muted" id="fx-msg"></span></div></div>
       <div id="plist"></div>
     </div>
 
@@ -174,13 +177,45 @@ $$('[data-tab]').forEach(b => b.addEventListener('click', () => {
 async function loadCats() {
   const { data, error } = await sb.from('categories').select('*').order('sort_order').order('name');
   if (error) return toast(error.message);
-  cats = data;
+  const fx = data.filter(c => c.slug === FX_SLUG).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];   // صف سعر الصرف (مخفي، مش فئة)
+  cats = data.filter(c => c.slug !== FX_SLUG);
+  if (document.activeElement !== $('#fx-rate')) {
+    $('#fx-rate').value = fx ? parseFloat(fx.name) || '' : (CONFIG.USD_SYP || '');
+    fxHint(fx ? '' : 'السعر الافتراضي — عدّله واضغط حفظ');
+  }
   const lab = cats.map(c => ({ c, l: catLabel(c) })).sort((a, b) => a.l.localeCompare(b.l, 'ar'));
   const keep = $('#f-cat').value;
   $('#f-cat').innerHTML = '<option value="">بدون فئة</option>' + lab.map(x => `<option value="${x.c.id}">${esc(x.l)}</option>`).join('');
   if (pendingCat) setAutoCat(pendingCat, keep); else if ([...$('#f-cat').options].some(o => o.value === keep)) $('#f-cat').value = keep;
   $('#catlist').innerHTML = lab.map(x => `<div class="crow"><span style="padding-inline-start:${(x.l.split(' › ').length - 1) * 18}px">${x.l.includes(' › ') ? '↳ ' : ''}${esc(x.c.name)}</span><button class="btn sm bad" data-delcat="${x.c.id}">حذف</button></div>`).join('') || empty('لا توجد فئات.');
 }
+/* سعر الدولار بالليرة: الزبون يشوف الأسعار بالليرة (أو بالدولار إذا اختار) حسب هالسعر */
+function fxHint(extra) {
+  const v = parseFloat($('#fx-rate').value);
+  $('#fx-msg').textContent = [v > 0 ? 'مثال: $10 = ' + Math.round(10 * v).toLocaleString('en-US') + ' ل.س' : '', extra].filter(Boolean).join(' — ');
+}
+$('#fx-rate').addEventListener('input', () => fxHint(''));
+$('#fx-save').addEventListener('click', async () => {
+  const v = Math.round(parseFloat($('#fx-rate').value) * 100) / 100;
+  if (!(v > 0)) return toast('اكتب سعر الدولار بالليرة');
+  const btn = $('#fx-save'); btn.disabled = true;
+  try {
+    const name = String(v);
+    const { data: rows, error: e1 } = await sb.from('categories').select('id').eq('slug', FX_SLUG);
+    if (e1) throw e1;
+    let done = false;
+    if (rows.length) {
+      const u = await sb.from('categories').update({ name }).eq('slug', FX_SLUG).select('id');
+      done = !u.error && (u.data || []).length > 0;
+      if (!done) { const d = await sb.from('categories').delete().eq('slug', FX_SLUG); if (d.error) throw d.error; }   // التعديل ممنوع ← حذف وإضافة
+    }
+    if (!done) { const r = await sb.from('categories').insert({ name, slug: FX_SLUG, sort_order: 9999 }); if (r.error) throw r.error; }
+    FX.rate = v; store.set('sl_fx', v);
+    $('#fx-rate').value = v; fxHint('تم الحفظ ✓'); toast('تم حفظ سعر الدولار: ' + v + ' ل.س');
+  } catch (e) { toast(e.message || 'تعذر الحفظ'); }
+  finally { btn.disabled = false; }
+});
+
 /* فئات شجرية مثل شي إن بدون تغيير قاعدة البيانات: الـ slug يحمل مسار التصنيف «t-3631-1765-2841-3927»،
    والفئة الأب = أقرب مسار أقصر موجود */
 function catParent(c) {

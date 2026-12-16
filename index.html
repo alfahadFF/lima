@@ -41,11 +41,12 @@
   const [p, c] = await Promise.all([
     sb.from('products').select('id,code,title,final_price,category_id,product_images(url,sort_order)')
       .eq('status', 'published').order('created_at', { ascending: false }).limit(300),
-    sb.from('categories').select('id,name,slug').order('sort_order').order('name')
+    sb.from('categories').select('id,name,slug').order('sort_order').order('name'),
+    FX.ready
   ]);
   if (p.error || c.error) { grid.innerHTML = empty('تعذر تحميل المنتجات. حاول مرة ثانية.'); return; }
 
-  const all = p.data, cats = c.data;
+  const all = p.data, cats = c.data.filter(x => x.slug !== FX_SLUG);   // صف سعر الصرف مش فئة
   let path = [], q = '';   // path: الفئات المختارة من الرئيسية للفرعية
 
   // فئات شجرية مثل شي إن: الـ slug «t-3631-1765-…» = مسار التصنيف، والأب = أقرب مسار أقصر موجود
@@ -77,7 +78,7 @@
       const im = imgOf(x.product_images);
       return `<a class="item" href="product.html?c=${encodeURIComponent(x.code)}">
         <div class="ph">${img(im && im.url, x.title)}<span class="tag">${esc(x.code)}</span></div>
-        <h3>${esc(x.title)}</h3><p class="pr"><bdi>${money(x.final_price)}</bdi></p></a>`;
+        <h3>${esc(x.title)}</h3><p class="pr"><bdi>${showPrice(x.final_price)}</bdi></p></a>`;
     }).join('') : empty(all.length ? 'لا توجد منتجات مطابقة.' : 'لا توجد منتجات بعد.');
   }
   $('#chips').addEventListener('click', e => {
@@ -87,6 +88,7 @@
     chips(); render();
   });
   $('#q').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); render(); });
+  window.addEventListener('currency', render);
   chips(); render();
 })();
 </script>

@@ -24,9 +24,10 @@
 <script src="config.js"></script>
 <script src="app.js"></script>
 <script>
-(function () {
+(async function () {
   renderHeader();
   document.title = 'السلة | ' + CONFIG.STORE_NAME;
+  await FX.ready;
   const root = $('#cart');
   const cust = { name: '', city: '' };
 
@@ -44,12 +45,12 @@
           <div class="muted"><span class="tag">${esc(it.code)}</span> ${esc([it.color, it.size].filter(Boolean).join(' / '))}</div>
           <div class="row">
             <div class="stepper"><button data-i="${i}" data-d="1" aria-label="زيادة">+</button><span>${it.qty}</span><button data-i="${i}" data-d="-1" aria-label="نقصان">−</button></div>
-            <b><bdi>${money(it.price * it.qty)}</bdi></b>
+            <b><bdi>${showAmount(lineTotal(it.price, it.qty))}</bdi></b>
           </div>
           <button class="linkbtn" data-rm="${i}">حذف</button>
         </div>
       </div>`).join('') + `
-      <div class="sum"><span>الإجمالي</span><bdi>${money(Cart.total())}</bdi></div>
+      <div class="sum"><span>الإجمالي</span><bdi>${showAmount(cartTotal(items))}</bdi></div>
       ${CONFIG.CART_NOTE ? `<p class="muted">${esc(CONFIG.CART_NOTE)}</p>` : ''}
       <div class="panel">
         <div class="field"><label for="cn">الاسم</label><input class="in" id="cn" autocomplete="name" value="${esc(cust.name)}"></div>
@@ -73,6 +74,7 @@
       location.href = buildWhatsAppLink(Cart.get(), { name: cust.name.trim(), city: cust.city.trim() });
     }
   });
+  window.addEventListener('currency', draw);
   draw();
 })();
 </script>

@@ -31,9 +31,9 @@
   const code = new URLSearchParams(location.search).get('c');
   if (!code) { root.innerHTML = empty('المنتج غير محدد.'); return; }
 
-  const { data: p, error } = await sb.from('products')
+  const [{ data: p, error }] = await Promise.all([sb.from('products')
     .select('id,code,title,description,final_price,product_images(url,sort_order),product_variants(id,color,size,price_override,in_stock)')
-    .eq('code', code).maybeSingle();
+    .eq('code', code).maybeSingle(), FX.ready]);
   if (error || !p) { root.innerHTML = empty('المنتج غير موجود أو غير متاح حالياً.'); return; }
 
   document.title = p.title + ' | ' + CONFIG.STORE_NAME;
@@ -71,7 +71,7 @@
       <div class="info">
         <span class="tag">${esc(p.code)}</span>
         <h1>${esc(p.title)}</h1>
-        <p class="price"><bdi>${money(price)}</bdi></p>
+        <p class="price"><bdi>${showPrice(price)}</bdi></p>
         ${group('اللون', 'color', colors)}
         ${group('المقاس', 'size', sizes)}
         <p class="hint" role="status">${esc(msg)}</p>
@@ -112,6 +112,7 @@
     else if (t.dataset.add !== undefined) { Cart.add(item()); toast('أُضيف إلى السلة'); }
     else if (t.dataset.wa !== undefined) { location.href = buildWhatsAppLink([item()]); }
   });
+  window.addEventListener('currency', draw);
   draw();
 })();
 </script>

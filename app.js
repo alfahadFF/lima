@@ -6,6 +6,43 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const money = n => CONFIG.CURRENCY + (Math.round(Number(n) * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const empty = m => `<p class="empty">${esc(m)}</p>`;
 const configReady = () => !/YOUR-/.test(CONFIG.SUPABASE_URL + CONFIG.SUPABASE_ANON_KEY);
+/* ---------- العملة: الزبون يختار ليرة سورية أو دولار (الافتراضي ليرة) ----------
+   أسعار المنتجات محفوظة بالدولار. سعر الدولار بالليرة يحدده صاحب المتجر من لوحة التحكم،
+   ومحفوظ بصف مخفي بجدول الفئات (slug = FX_SLUG، والسعر بخانة name) — بدون أي تعديل على قاعدة البيانات. */
+const FX_SLUG = 'x-usd-syp';
+let memCur = 'SYP';
+const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+const FX = {
+  rate: parseFloat(store.get('sl_fx')) || CONFIG.USD_SYP || null,      // ليرة لكل دولار
+  get cur() { return !this.rate ? 'USD' : (store.get('sl_cur') || memCur) === 'USD' ? 'USD' : 'SYP'; },
+  set(c) {
+    memCur = c === 'USD' ? 'USD' : 'SYP'; store.set('sl_cur', memCur);
+    $$('[data-cur]').forEach(b => b.setAttribute('aria-pressed', b.dataset.cur === FX.cur));
+    window.dispatchEvent(new Event('currency'));                        // كل صفحة تعيد رسم أسعارها
+  },
+  ready: null
+};
+FX.ready = (async () => {
+  if (!configReady()) return;
+  try {
+    const q = sb.from('categories').select('name').eq('slug', FX_SLUG).order('created_at', { ascending: false }).limit(1);
+    const { data } = await Promise.race([q, new Promise(r => setTimeout(() => r({}), 3000))]);
+    const v = data && data[0] ? parseFloat(String(data[0].name).replace(/,/g, '')) : NaN;
+    if (v > 0) { FX.rate = v; store.set('sl_fx', v); }
+  } catch (e) {}
+})();
+const sypOf = usd => Math.round(Number(usd) * FX.rate);
+const fmtSyp = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 0 }) + ' ل.س';
+// سعر للزبون بالعملة المختارة (السعر المحفوظ بالدولار)
+const showPrice = usd => FX.cur === 'SYP' ? fmtSyp(sypOf(usd)) : money(usd);
+// مبلغ سطر بالسلة: بالليرة = سعر القطعة المقرّب × الكمية (حتى يطابق سعر صفحة المنتج)
+const lineTotal = (usd, qty) => FX.cur === 'SYP' ? sypOf(usd) * qty : Math.round(usd * qty * 100) / 100;
+const showAmount = n => FX.cur === 'SYP' ? fmtSyp(n) : money(n);
+const cartTotal = items => items.reduce((s, it) => s + lineTotal(it.price, it.qty), 0);
+const curToggle = () => !FX.rate ? '' : `<div class="curt" role="group" aria-label="العملة">`
+  + `<button type="button" data-cur="SYP" aria-pressed="${FX.cur === 'SYP'}" title="ليرة سورية">ل.س</button>`
+  + `<button type="button" data-cur="USD" aria-pressed="${FX.cur === 'USD'}" title="دولار">$</button></div>`;
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-cur]'); if (b) FX.set(b.dataset.cur); });
 // الصور: خلفية التحميل الرمادية من شي إن («SHEIN» على رمادي) ليست صورة منتج،
 // وأي صورة ما تتحمل يظهر مكانها شعار واسم «ليمار ستور»
 const isJunkImg = u => /\/she_dist\/images\/|\/bg-grey[-.]|placeholder/i.test(String(u || ''));
@@ -46,7 +83,7 @@ const Cart = {
 function renderHeader() {
   const h = $('#hdr'); if (!h) return;
   h.innerHTML = `<div class="wrap bar"><a class="brand" href="index.html"><img class="logo" src="icons/logo-mark.png" alt="" width="40" height="40"><span>${esc(CONFIG.STORE_NAME)}</span></a>
-    <div class="hbtns"><button class="cartlink icon" id="install" hidden aria-label="تثبيت التطبيق" title="تثبيت التطبيق"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg></button>
+    <div class="hbtns">${curToggle()}<button class="cartlink icon" id="install" hidden aria-label="تثبيت التطبيق" title="تثبيت التطبيق"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg></button>
     <a class="cartlink" href="cart.html">السلة <span class="badge" id="badge" hidden></span></a></div></div>`;
   renderBadge(); renderInstall();
 }
