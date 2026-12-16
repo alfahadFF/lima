@@ -9,8 +9,8 @@ const configReady = () => !/YOUR-/.test(CONFIG.SUPABASE_URL + CONFIG.SUPABASE_AN
 /* ---------- العملة: الزبون يختار ليرة سورية أو دولار (الافتراضي ليرة) ----------
    أسعار المنتجات محفوظة بالدولار. سعر الدولار بالليرة الجديدة يتجاب تلقائيًا من دالة fx-rate:
    سعر الشارع (مبيع، مش المركزي) + هامش 2.5%، وثابت لحد ما الشارع يتحرك أكتر من الهامش (مش كل نص ساعة).
-   السعر بالليرة يتقرّب لأقرب 5 ليرات جديدة (= 500 قديمة). */
-const FX_URL = '/.netlify/functions/fx-rate', FX_TTL = 15 * 60e3, SYP_STEP = 5;
+   السعر بالليرة يتقرّب لفوق لأقرب 10 ليرات جديدة. */
+const FX_URL = '/.netlify/functions/fx-rate', FX_TTL = 15 * 60e3, SYP_STEP = 10;
 let memCur = 'SYP';
 const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
 const FX = {
@@ -33,8 +33,9 @@ FX.ready = (async () => {
   } catch (e) {}                                   // ما وصل ← آخر سعر محفوظ أو CONFIG.USD_SYP
   finally { clearTimeout(t); }
 })();
-// بالليرة: لأقرب 5 ليرات جديدة (= 500 قديمة)
-const sypOf = usd => { const v = Math.round(Number(usd) * FX.rate / SYP_STEP) * SYP_STEP; return usd > 0 ? Math.max(SYP_STEP, v) : 0; };
+// بالليرة: لفوق لأقرب 10 ليرات جديدة (449.88 ← 450، 450.5 ← 460، 1630 تبقى 1630)
+// (الـ -1e-9 بس لخطأ الفاصلة العشرية بالحساب: 110.00000000000001 ما تصير 120)
+const sypOf = usd => { const v = Math.ceil(Number(usd) * FX.rate / SYP_STEP - 1e-9) * SYP_STEP; return usd > 0 ? Math.max(SYP_STEP, v) : 0; };
 const fmtSyp = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 0 }) + ' ل.س';
 // سعر للزبون بالعملة المختارة (السعر المحفوظ بالدولار)
 const showPrice = usd => FX.cur === 'SYP' ? fmtSyp(sypOf(usd)) : money(usd);

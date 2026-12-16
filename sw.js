@@ -1,5 +1,5 @@
 // sw.js - تخزين مؤقت بسيط: الشبكة أولاً، ثم النسخة المخزنة إذا انقطع الاتصال
-const V = 'lymar-v7';
+const V = 'lymar-v8';
 const SHELL = ['index.html', 'product.html', 'cart.html', 'offline.html', 'style.css', 'app.js', 'config.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo-mark.png'];
 
