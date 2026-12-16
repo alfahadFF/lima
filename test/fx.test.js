@@ -1,8 +1,10 @@
 // test/fx.test.js — node test/fx.test.js
-// دالة سعر الدولار (سعر الشارع بالليرة الجديدة) مع تعويض الشبكة (fetch) بدل الاتصال الحقيقي.
+// دالة سعر الدولار: سعر الشارع بالليرة الجديدة + هامش 2.5% (زيادة أمان + ثبات)،
+// مع تعويض الشبكة (fetch) وذاكرة Netlify Blobs بدل الاتصال الحقيقي.
 const fs = require('fs');
 const path = require('path');
-const { handler, parseSpToday } = require('../netlify/functions/fx-rate.js');
+const fx = require('../netlify/functions/fx-rate.js');
+const { handler, parseSpToday, decide } = fx;
 
 const page = fs.readFileSync(path.join(__dirname, 'fixtures', 'sptoday-usd.html'), 'utf8');
 let pass = 0, fail = 0;
@@ -11,10 +13,19 @@ const eq = (n, g, w) => {
   else { fail++; console.log('  ✗ ' + n + '\n      got:  ' + JSON.stringify(g) + '\n      want: ' + JSON.stringify(w)); }
 };
 
+// ذاكرة وهمية (بدل Netlify Blobs)
+let mem = null, writes = 0, storeBroken = false;
+fx.makeStore = () => {
+  if (storeBroken) throw new Error('The environment has not been configured to use Netlify Blobs');
+  return { get: async () => (mem ? JSON.parse(JSON.stringify(mem)) : null), set: async v => { writes++; mem = JSON.parse(JSON.stringify(v)); } };
+};
+const reset = () => { mem = null; writes = 0; storeBroken = false; };
+
 const now = () => new Date().toISOString();
 const lira = (market, cbs = { currency: 'USD', buy: 134, sell: 135 }) => ({
   disclaimer: '…', timestampUtc: now(), cbsRates: [cbs], marketRates: market ? [market] : [], effectiveRates: []
 });
+const usd = (sell, at = now()) => ({ body: lira({ currency: 'USD', buy: sell - 0.5, sell, timestampUtc: at }) });
 let routes = {}, calls = [];
 global.fetch = async (url) => {
   const u = String(url); calls.push(u);
@@ -24,22 +35,22 @@ global.fetch = async (url) => {
   if (r.throw) throw new Error('network down');
   return new Response(typeof r.body === 'string' ? r.body : JSON.stringify(r.body), { status: r.status || 200 });
 };
-const call = async () => { calls = []; const r = await handler({ httpMethod: 'GET' }); return { status: r.statusCode, headers: r.headers, body: JSON.parse(r.body) }; };
+const call = async () => { calls = []; const r = await handler({ httpMethod: 'GET', headers: {} }); return { status: r.statusCode, headers: r.headers, body: JSON.parse(r.body) }; };
 
 (async () => {
   console.log('\n[1] LiraScope: سعر السوق السوداء (مبيع) مش المركزي');
-  routes = { lirascope: { body: lira({ currency: 'USD', buy: 158.25, sell: 158.75, timestampUtc: now() }) }, 'sp-today': { body: page } };
+  reset(); routes = { lirascope: { body: lira({ currency: 'USD', buy: 158.25, sell: 158.75, timestampUtc: now() }) }, 'sp-today': { body: page } };
   let r = await call();
   eq('الحالة', r.status, 200);
-  eq('السعر = مبيع السوق 158.75', [r.body.ok, r.body.rate, r.body.buy, r.body.source], [true, 158.75, 158.25, 'lirascope']);
+  eq('سعر الشارع = مبيع السوق 158.75', [r.body.ok, r.body.street, r.body.buy, r.body.source], [true, 158.75, 158.25, 'lirascope']);
   eq('ما في داعي للمصدر الثاني', calls.some(u => u.includes('sp-today')), false);
   eq('ينخزن على Netlify نص ساعة', /s-maxage=1800/.test(r.headers['Netlify-CDN-Cache-Control']), true);
 
   console.log('\n[2] LiraScope واقف ← «الليرة اليوم»');
   for (const bad of [{ status: 500, body: 'err' }, { throw: true }, { hang: true }, { body: lira(null) }, { body: lira({ currency: 'USD', buy: 0, sell: 0 }) }, { body: '<html>' }]) {
-    routes = { lirascope: bad, 'sp-today': { body: page } };
+    reset(); routes = { lirascope: bad, 'sp-today': { body: page } };
     r = await call();
-    eq('  ' + JSON.stringify(bad).slice(0, 45) + ' ← 158.75 من sp-today', [r.status, r.body.rate, r.body.buy, r.body.source], [200, 158.75, 158.25, 'sp-today']);
+    eq('  ' + JSON.stringify(bad).slice(0, 45) + ' ← 158.75 من sp-today', [r.status, r.body.street, r.body.buy, r.body.source], [200, 158.75, 158.25, 'sp-today']);
   }
 
   console.log('\n[3] قراءة صفحة «الليرة اليوم»');
@@ -49,27 +60,75 @@ const call = async () => { calls = []; const r = await handler({ httpMethod: 'GE
   eq('بيع أقل من شراء ← null', parseSpToday('دولار <p>شراء</p> 160 ل.س جديدة <p>بيع</p> 150 ل.س جديدة'), null);
 
   console.log('\n[4] أرقام غلط ← مرفوضة');
-  routes = { lirascope: { body: lira({ currency: 'USD', buy: 15825, sell: 15875, timestampUtc: now() }) }, 'sp-today': { body: page } };
+  reset(); routes = { lirascope: { body: lira({ currency: 'USD', buy: 15825, sell: 15875, timestampUtc: now() }) }, 'sp-today': { body: page } };
   r = await call();
-  eq('بالليرة القديمة (15875) ← نتجاهل ونروح للمصدر الثاني', [r.body.rate, r.body.source], [158.75, 'sp-today']);
-  routes = { lirascope: { body: lira({ currency: 'EUR', buy: 173, sell: 175, timestampUtc: now() }) }, 'sp-today': { body: page } };
+  eq('بالليرة القديمة (15875) ← نتجاهل ونروح للمصدر الثاني', [r.body.street, r.body.source], [158.75, 'sp-today']);
+  reset(); routes = { lirascope: { body: lira({ currency: 'EUR', buy: 173, sell: 175, timestampUtc: now() }) }, 'sp-today': { body: page } };
   r = await call();
-  eq('يورو بدل دولار ← ما بنقبله', [r.body.rate, r.body.source], [158.75, 'sp-today']);
+  eq('يورو بدل دولار ← ما بنقبله', [r.body.street, r.body.source], [158.75, 'sp-today']);
 
-  console.log('\n[5] سعر قديم');
+  console.log('\n[5] سعر شارع قديم');
   const old = new Date(Date.now() - 5 * 86400e3).toISOString();
-  routes = { lirascope: { body: lira({ currency: 'USD', buy: 150, sell: 151, timestampUtc: old }) }, 'sp-today': { body: page } };
+  reset(); routes = { lirascope: usd(151, old), 'sp-today': { body: page } };
   r = await call();
-  eq('LiraScope عمره 5 أيام ← الأحدث من sp-today', [r.body.rate, r.body.source], [158.75, 'sp-today']);
-  routes = { lirascope: { body: lira({ currency: 'USD', buy: 150, sell: 151, timestampUtc: old }) }, 'sp-today': { status: 503, body: '' } };
+  eq('LiraScope عمره 5 أيام ← الأحدث من sp-today', [r.body.street, r.body.source], [158.75, 'sp-today']);
+  reset(); routes = { lirascope: usd(151, old), 'sp-today': { status: 503, body: '' } };
   r = await call();
-  eq('والتاني واقف ← القديم أحسن من ولا شي', [r.status, r.body.ok, r.body.rate, r.body.stale], [200, true, 151, true]);
+  eq('والتاني واقف ← القديم أحسن من ولا شي', [r.status, r.body.ok, r.body.street, r.body.stale], [200, true, 151, true]);
 
-  console.log('\n[6] الكل واقف');
+  console.log('\n[6] قرار الهامش 2.5% (decide)');
+  const t0 = new Date('2026-12-16T15:00:00Z'), t1 = new Date('2026-12-20T09:00:00Z');
+  let d = decide(null, 158.75, 0.025, t0);
+  eq('أول مرة: سعر المتجر = 158.75 × 1.025 = 162.72', [d.changed, d.state.anchor, d.state.rate, d.state.since], [true, 158.75, 162.72, t0.toISOString()]);
+  const st = d.state;
+  eq('الشارع 160 / 162.7 / 154.8 ← ثابت (جوّا الهامش)', [160, 162.7, 154.8].map(s => [decide(st, s, 0.025, t1).changed, decide(st, s, 0.025, t1).state.rate]), [[false, 162.72], [false, 162.72], [false, 162.72]]);
+  d = decide(st, 162.8, 0.025, t1);
+  eq('الشارع 162.8 (فوق سعر المتجر) ← تثبيت جديد 166.87', [d.changed, d.state.anchor, d.state.rate, d.state.since], [true, 162.8, 166.87, t1.toISOString()]);
+  d = decide(st, 154.7, 0.025, t1);
+  eq('الشارع 154.7 (تحت 158.75 − 2.5% = 154.78) ← تثبيت جديد 158.57', [d.changed, d.state.anchor, d.state.rate], [true, 154.7, 158.57]);
+  d = decide({ ...st, margin: 0.02 }, 160, 0.025, t1);
+  eq('الهامش تغيّر ← نفس التثبيت بالهامش الجديد (وينحفظ)', [d.changed, d.state.anchor, d.state.rate, d.state.since], [true, 158.75, 162.72, t0.toISOString()]);
+  eq('ذاكرة خربانة ← تثبيت جديد', [decide({ anchor: 'x' }, 158.75, 0.025, t0).changed, decide({}, 158.75, 0.025, t0).state.rate], [true, 162.72]);
+
+  console.log('\n[7] الهامش مع الدالة كاملة (الأسعار ما بتتغير كل نص ساعة)');
+  reset(); routes = { lirascope: usd(158.75), 'sp-today': { body: page } };
+  r = await call();
+  const since0 = r.body.since;
+  eq('أول طلب: سعر المتجر 162.72 + انحفظ', [r.body.rate, r.body.street, r.body.anchor, r.body.up, r.body.down, writes], [162.72, 158.75, 158.75, 162.72, 154.78, 1]);
+  for (const s of [159.5, 161, 157, 162.5, 155]) {
+    routes.lirascope = usd(s); r = await call();
+    eq(`  الشارع ${s} ← سعر المتجر ثابت 162.72 وما في كتابة`, [r.body.rate, r.body.street, r.body.since === since0, writes], [162.72, s, true, 1]);
+  }
+  routes.lirascope = usd(163.25); r = await call();
+  eq('الشارع 163.25 ← تثبيت جديد 167.33', [r.body.rate, r.body.anchor, r.body.since !== since0, writes], [167.33, 163.25, true, 2]);
+  routes.lirascope = usd(164); r = await call();
+  eq('الشارع 164 ← ثابت على 167.33', [r.body.rate, writes], [167.33, 2]);
+  routes.lirascope = usd(159); r = await call();
+  eq('الشارع نزل لـ 159 (تحت 163.25 − 2.5% = 159.17) ← 162.98', [r.body.rate, r.body.anchor, writes], [162.98, 159, 3]);
+
+  console.log('\n[8] المصادر واقفة');
   routes = { lirascope: { throw: true }, 'sp-today': { status: 403, body: 'blocked' } };
   r = await call();
-  eq('502 بدون تخزين (المتجر يكمل بآخر سعر عنده)', [r.status, r.body.ok, r.headers['Cache-Control']], [502, false, 'no-store']);
+  eq('في سعر مثبّت ← نفس السعر (162.98) والزبون ما بيحس', [r.status, r.body.ok, r.body.rate, r.body.street, writes], [200, true, 162.98, null, 3]);
+  reset();
+  r = await call();
+  eq('ولا سعر مثبّت ← 502 بدون تخزين (المتجر يكمل بآخر سعر عنده)', [r.status, r.body.ok, r.headers['Cache-Control']], [502, false, 'no-store']);
   eq('سبب واضح', /fromLiraScope: network down \| fromSpToday: HTTP 403/.test(r.body.error), true);
+
+  console.log('\n[9] سعر شارع قديم ما بيغيّر التثبيت');
+  reset(); routes = { lirascope: usd(158.75), 'sp-today': { body: page } };
+  await call();
+  routes = { lirascope: usd(151, old), 'sp-today': { status: 503, body: '' } };
+  r = await call();
+  eq('LiraScope عمره 5 أيام (151) والتاني واقف ← يضل 162.72 بدون كتابة', [r.status, r.body.rate, r.body.anchor, r.body.street, writes], [200, 162.72, 158.75, 151, 1]);
+  reset(); routes = { lirascope: usd(151, old), 'sp-today': { status: 503, body: '' } };
+  r = await call();
+  eq('أول مرة وما في غير القديم ← نثبّت عليه (أحسن من ولا شي)', [r.body.rate, r.body.stale, writes], [154.78, true, 1]);
+
+  console.log('\n[10] ذاكرة Netlify Blobs مش شغالة');
+  reset(); storeBroken = true; routes = { lirascope: usd(158.75), 'sp-today': { body: page } };
+  r = await call();
+  eq('الشارع + الهامش (162.72) بدون ثبات، مع تنبيه', [r.status, r.body.rate, r.body.stateless, /blobs:/.test(r.body.warn)], [200, 162.72, true, true]);
 
   console.log('\n' + (fail ? '❌ فشل ' + fail + ' / نجح ' + pass : '✅ كل الاختبارات ناجحة (' + pass + ')'));
   process.exit(fail ? 1 : 0);

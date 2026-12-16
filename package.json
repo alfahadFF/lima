@@ -1,0 +1,8 @@
+{
+  "name": "lima",
+  "private": true,
+  "description": "ليمار ستور — الحزم اللازمة لدوال Netlify فقط (الموقع نفسه بدون بناء)",
+  "dependencies": {
+    "@netlify/blobs": "^10.0.4"
+  }
+}

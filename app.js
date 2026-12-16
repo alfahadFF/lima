@@ -7,8 +7,9 @@ const money = n => CONFIG.CURRENCY + (Math.round(Number(n) * 100) / 100).toLocal
 const empty = m => `<p class="empty">${esc(m)}</p>`;
 const configReady = () => !/YOUR-/.test(CONFIG.SUPABASE_URL + CONFIG.SUPABASE_ANON_KEY);
 /* ---------- العملة: الزبون يختار ليرة سورية أو دولار (الافتراضي ليرة) ----------
-   أسعار المنتجات محفوظة بالدولار. سعر الدولار بالليرة الجديدة = سعر الشارع (مبيع، مش المركزي)،
-   يتجاب تلقائيًا من دالة fx-rate (تتحدث كل نص ساعة)، والسعر بالليرة يتقرّب لأقرب 5 ليرات جديدة (= 500 قديمة). */
+   أسعار المنتجات محفوظة بالدولار. سعر الدولار بالليرة الجديدة يتجاب تلقائيًا من دالة fx-rate:
+   سعر الشارع (مبيع، مش المركزي) + هامش 2.5%، وثابت لحد ما الشارع يتحرك أكتر من الهامش (مش كل نص ساعة).
+   السعر بالليرة يتقرّب لأقرب 5 ليرات جديدة (= 500 قديمة). */
 const FX_URL = '/.netlify/functions/fx-rate', FX_TTL = 15 * 60e3, SYP_STEP = 5;
 let memCur = 'SYP';
 const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };

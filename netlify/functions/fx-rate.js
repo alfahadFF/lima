@@ -4,15 +4,43 @@
 //   ① LiraScope API — marketRates (السوق السوداء)   https://lirascope.syria-cloud.sy/api/v1/rates/latest?currencies=USD
 //   ② موقع «الليرة اليوم» sp-today.com — صفحة الدولار (شراء / بيع بالليرة الجديدة)، احتياطي
 // الرد ينخزّن على شبكة Netlify نصف ساعة ← المصادر ما بتنطلب مع كل زيارة.
-// المتجر: /.netlify/functions/fx-rate  →  { ok, rate (مبيع), buy, source, at }
+//
+// هامش 2.5% (زيادة أمان + ثبات) حتى ما تتغير الأسعار كل شوي وما نبيع تحت سعر الشارع:
+//   سعر المتجر = سعر الشارع وقت آخر تثبيت × 1.025، ويضل ثابت لحد ما:
+//     • الشارع يطلع فوق سعر المتجر (يعني تحرك أكتر من 2.5% لفوق)   ← تثبيت جديد
+//     • أو ينزل أكتر من 2.5% تحت سعر التثبيت                       ← تثبيت جديد
+//   التثبيت محفوظ بـ Netlify Blobs (مجاني) حتى كل الزبائن يشوفوا نفس السعر.
+// المتجر: /.netlify/functions/fx-rate  →  { ok, rate (سعر المتجر), street (سعر الشارع، مبيع), anchor, since, up, down, … }
 
 const UA = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
 const LIRASCOPE = 'https://lirascope.syria-cloud.sy/api/v1/rates/latest?currencies=USD&lang=ar';
 const SPTODAY = 'https://sp-today.com/currency/us-dollar';
 const MIN = 20, MAX = 5000;                 // حدود منطقية لليرة الجديدة (ديسمبر 2026 ≈ 159)
 const FRESH_MS = 48 * 3600e3;               // سعر أقدم من يومين = قديم ← نجرّب المصدر الثاني
+const MARGIN = 0.025;                       // الهامش: 2.5%
 const valid = v => typeof v === 'number' && isFinite(v) && v >= MIN && v <= MAX;
 const num = s => parseFloat(String(s).replace(/,/g, ''));
+const r2 = v => Math.round(+(v * 100).toFixed(6)) / 100;   // 154.775 ← 154.78 (بدون خطأ الفاصلة العائمة)
+
+// قرار الهامش: state = { anchor (سعر الشارع وقت التثبيت), rate (سعر المتجر), margin, since }
+function decide(state, street, m = MARGIN, now = new Date()) {
+  const fresh = why => ({ state: { anchor: street, rate: r2(street * (1 + m)), margin: m, since: now.toISOString() }, changed: true, why });
+  if (!state || !valid(state.anchor) || !valid(state.rate)) return fresh('أول تثبيت');
+  let changed = false, why = '';
+  if (state.margin !== m) { state = { ...state, margin: m, rate: r2(state.anchor * (1 + m)) }; changed = true; why = 'الهامش تغيّر'; }   // نفس التثبيت
+  if (street > state.rate) return fresh('الشارع طلع فوق سعر المتجر');
+  if (street < state.anchor * (1 - m)) return fresh('الشارع نزل أكتر من الهامش');
+  return { state, changed, why };
+}
+const bounds = st => ({ up: st.rate, down: r2(st.anchor * (1 - (st.margin ?? MARGIN))) });
+
+// ذاكرة التثبيت: Netlify Blobs (متجر عام للموقع، بيضل بين النشرات)
+exports.makeStore = (event) => {
+  const { getStore, connectLambda } = require('@netlify/blobs');
+  if (event && event.blobs) connectLambda(event);
+  const store = getStore('fx');
+  return { get: () => store.get('state', { type: 'json' }), set: v => store.setJSON('state', v) };
+};
 
 async function get(url, ms, json) {
   const ctl = new AbortController();
@@ -58,18 +86,47 @@ const reply = (code, obj, cache) => ({
   body: JSON.stringify(obj)
 });
 
-exports.handler = async () => {
-  const errors = [];
+// سعر الشارع: المصدر الأول ثم الاحتياطي؛ سعر قديم (أكتر من يومين) أحسن من ولا شي
+async function streetRate(errors) {
   let stale = null;
   for (const src of [fromLiraScope, fromSpToday]) {
     try {
       const r = await src();
       const age = r.at ? Date.now() - Date.parse(r.at) : 0;
-      if (age > FRESH_MS) { stale = stale || r; errors.push(r.source + ': قديم'); continue; }
-      return reply(200, { ok: true, ...r }, true);
+      if (age > FRESH_MS) { stale = stale || { ...r, stale: true }; errors.push(r.source + ': قديم'); continue; }
+      return r;
     } catch (e) { errors.push(src.name + ': ' + (e.name === 'AbortError' ? 'انتهى الوقت' : e.message)); }
   }
-  if (stale) return reply(200, { ok: true, stale: true, ...stale }, true);   // أحسن من ولا شي
-  return reply(502, { ok: false, error: errors.join(' | ') }, false);
+  return stale;
+}
+
+exports.handler = async (event) => {
+  const errors = [];
+  let store = null;
+  const loadState = (async () => {            // بالتوازي مع جلب سعر الشارع
+    try { store = exports.makeStore(event); return await store.get(); }
+    catch (e) { store = null; errors.push('blobs: ' + e.message); return null; }
+  })();
+  const [street, state] = await Promise.all([streetRate(errors), loadState]);
+  const fixed = !!(state && valid(state.rate) && valid(state.anchor));
+
+  // المصادر واقفة، أو سعرها قديم ← السعر المثبّت نفسه (سعر قديم ما بيغيّر التثبيت)
+  if (fixed && (!street || street.stale))
+    return reply(200, { ok: true, rate: state.rate, street: street ? street.rate : null, anchor: state.anchor, margin: state.margin,
+      since: state.since, ...bounds(state), warn: errors.join(' | ') }, true);
+  if (!street) return reply(502, { ok: false, error: errors.join(' | ') }, false);
+
+  const d = decide(state, street.rate);
+  if (d.changed && store) {
+    try { await store.set(d.state); } catch (e) { errors.push('blobs-set: ' + e.message); }
+  }
+  const body = { ok: true, rate: d.state.rate, street: street.rate, buy: street.buy, anchor: d.state.anchor, margin: d.state.margin,
+    since: d.state.since, ...bounds(d.state), source: street.source, at: street.at };
+  if (street.stale) body.stale = true;
+  if (!store) body.stateless = true;                       // بلا ذاكرة: الشارع + الهامش (بدون ثبات)
+  if (errors.length) body.warn = errors.join(' | ');
+  return reply(200, body, true);
 };
 exports.parseSpToday = parseSpToday;
+exports.decide = decide;
+exports.MARGIN = MARGIN;
