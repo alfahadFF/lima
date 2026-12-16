@@ -468,7 +468,7 @@
     const confidence = ld.title && (ld.price != null || (ld.images || []).length) ? 'high'
       : filled >= 2 ? 'medium' : filled >= 1 ? 'low' : 'none';
 
-    if (currency && currency !== 'USD') notes.push('السعر بعملة ' + currency + ' — حوّله للدولار قبل الحفظ.');
+    if (currency && currency !== 'USD' && currency !== 'JOD') notes.push('السعر بعملة ' + currency + ' — حوّله للدولار قبل الحفظ.');
     if (!description) notes.push('لا يوجد وصف — اكتب وصفًا عربيًا قصيرًا.');
     if (!sizes.length && !colors.length) notes.push('لم نستخرج الخيارات — اكتب الألوان والمقاسات يدويًا.');
 
@@ -562,7 +562,7 @@
     // العنوان: أول سطر معقول، مع تجاهل أسطر الأسعار وأسماء المواقع والعبارات التسويقية
     const BAD = /^(سلة|الرئيسية|copyright|all rights|sign in|تسجيل الدخول|توصيل مجاني|free shipping|sold out|نفدت الكمية|\d+\s*(reviews?|تقييم)|[$€£]\s*\d)/i;
     const SITE = /^(shein|temu|aliexpress|amazon|شي\s?إن|تيمو)\s*$/i;
-    const isPriceLine = (s) => /^[-–—•\s]*([$€£]|US\$|USD|SAR|AED|ر\.س|د\.إ)?\s*\d+(?:[.,]\d{1,2})?\s*([$€£]|US\$|USD|SAR|AED|ر\.س|د\.إ)?\s*(%|off|خصم)?$/i.test(s);
+    const isPriceLine = (s) => /^[-–—•\s]*([$€£]|US\$|USD|SAR|AED|JOD|ر\.س|د\.إ|د\.أ)?\s*\d+(?:[.,]\d{1,2})?\s*([$€£]|US\$|USD|SAR|AED|JOD|ر\.س|د\.إ|د\.أ)?\s*(%|off|خصم)?$/i.test(s);
     let title = '';
     for (const l of lines.slice(0, 40)) {
       if (l.length < 12 || l.length > 220) continue;
@@ -580,12 +580,12 @@
     let price = null, currency = null;
     const CUR = [
       [/(?:US\$|USD|\$)/i, 'USD'], [/(?:SAR|ر\.?\s?س)/i, 'SAR'],
-      [/(?:AED|د\.?\s?إ)/i, 'AED'], [/€/, 'EUR'], [/£/, 'GBP']
+      [/(?:AED|د\.?\s?إ)/i, 'AED'], [/(?:JOD|د\.\s?أ)/i, 'JOD'], [/€/, 'EUR'], [/£/, 'GBP']
     ];
     const numRe = /(\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{1,2})?|\d+(?:\.\d{1,2})?)/;
     const priceRes = [
-      /(?:US\$|USD|\$|SAR|ر\.?\s?س|AED|د\.?\s?إ|€|£)\s*(\d+(?:[.,]\d{1,2})?)/i,
-      /(\d+(?:[.,]\d{1,2})?)\s*(?:US\$|USD|\$|SAR|ر\.?\s?س|AED|د\.?\s?إ|€|£)/i
+      /(?:US\$|USD|\$|SAR|ر\.?\s?س|AED|د\.?\s?إ|JOD|د\.\s?أ|€|£)\s*(\d+(?:[.,]\d{1,2})?)/i,
+      /(\d+(?:[.,]\d{1,2})?)\s*(?:US\$|USD|\$|SAR|ر\.?\s?س|AED|د\.?\s?إ|JOD|د\.\s?أ|€|£)/i
     ];
     // صيغة «الرقم ثم الرمز» (مثل «4.96$ 4.87$»): أول رمز بعده رقم بيكون تابع للرقم اللي قبله ← نبدأ بالصيغة التانية
     const m0 = oneline.match(priceRes[0]);
@@ -598,7 +598,7 @@
       if (!(v > 0) || v > 100000) continue;
       // سعرين جنب بعض مع نسبة خصم (مثل «US$4.87 US$4.96 -2%» أو «4.96$ 4.87$ خصم 2%») ← الأصلي (الأعلى)، بدون عروض ولا تنزيلات
       const after = oneline.slice(m.index + m[0].length, m.index + m[0].length + 60);
-      const m2 = after.match(/^\s*[|~–—-]?\s*(?:(?:US\$|USD|\$|SAR|ر\.?\s?س|AED|د\.?\s?إ|€|£)\s*(\d+(?:[.,]\d{1,2})?)|(\d+(?:[.,]\d{1,2})?)\s*(?:US\$|USD|\$|SAR|ر\.?\s?س|AED|د\.?\s?إ|€|£))/i);
+      const m2 = after.match(/^\s*[|~–—-]?\s*(?:(?:US\$|USD|\$|SAR|ر\.?\s?س|AED|د\.?\s?إ|JOD|د\.\s?أ|€|£)\s*(\d+(?:[.,]\d{1,2})?)|(\d+(?:[.,]\d{1,2})?)\s*(?:US\$|USD|\$|SAR|ر\.?\s?س|AED|د\.?\s?إ|JOD|د\.\s?أ|€|£))/i);
       if (m2) {
         const rest = after.slice(m2.index + m2[0].length), before = oneline.slice(Math.max(0, m.index - 20), m.index);
         const v2 = parseFloat(String(m2[1] || m2[2]).replace(/,/g, '.'));
@@ -768,5 +768,5 @@
     return { url: u.origin + u.pathname + (u.search ? '?' + u.searchParams.toString() : ''), source: sourceOf(u.href) };
   }
 
-  return { fromHtml, fromText, fromShare, cleanUrl, route, sourceOf, tidyTitle, tidyImage, storeDesc, categoryPath, version: '1.8.0' };
+  return { fromHtml, fromText, fromShare, cleanUrl, route, sourceOf, tidyTitle, tidyImage, storeDesc, categoryPath, version: '1.9.0' };
 }));

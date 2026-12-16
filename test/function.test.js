@@ -104,7 +104,7 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
       return new Response(fix('shein-productgroup.html'), { status: 200 });
     };
     r = await call({ url: 'https://ar.shein.com/x-p-28052129.html' });
-    eq('يطلب السعر بالدولار', seen.cookie, 'currency=USD');
+    eq('يطلب السعر بالدينار (شي إن الأردن متل التطبيق)', seen.cookie, 'currency=JOD');
     eq('وبالعربي (شي إن الأردن بيعطي إنجليزي حسب اللغة)', seen.lang, 'ar');
     eq('أول طلب ببصمة المعاينة', seen[0], 'Twitterbot/1.0');
     eq('صفحة شي إن الأردن + العربي للوصف (بالتوازي)', urls, ['https://jo.shein.com/x-p-28052129.html', 'https://ar.shein.com/x-p-28052129.html']);
@@ -209,7 +209,7 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
     };
     r = await call({ url: 'https://ar.shein.com/x-p-453530243.html' });
     eq('جلب النقشة الثانية من شي إن الأردن', asked.map(a => a[0]), ['https://jo.shein.com/x-p-453530243.html', 'https://ar.shein.com/x-p-453530243.html', 'https://jo.shein.com/x-p-453108758.html']);
-    eq('ببصمة المعاينة وبالدولار وبالعربي', asked[2].slice(1), ['Twitterbot/1.0', 'currency=USD', 'ar']);
+    eq('ببصمة المعاينة وبالدينار وبالعربي', asked[2].slice(1), ['Twitterbot/1.0', 'currency=JOD', 'ar']);
     eq('نقشتان وصلتا', r.body.patterns, { total: 2, priced: 2 });
     eq('4 خيارات بأسعارها ومخزونها', r.body.skus.map(v => [v.color, v.size, v.price, v.inStock]), [
       ['متعدد الألوان', null, 13.18, true], ['قطعتين (رمادي ذهبي + شاي ذهبي)', null, 15.17, true],

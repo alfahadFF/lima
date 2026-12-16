@@ -301,6 +301,12 @@ console.log('\n[R] السعر الأصلي بدون عروض ولا تنزيلا
   eq('نص: الخصم قبل السعرين', fromText('Floral Print Midi Dress Women\n-36% US$18.50 US$29.00', '').price, 29);
   eq('نص: «2 $18.50» ← 18.5', fromText('Floral Print Midi Dress Women Pack of 2 $18.50', '').price, 18.5);
   eq('نص: ر.س', fromText('فستان صيفي طويل بالورود\nر.س 18.33 ر.س 18.66 -2%', '').price, 18.66);
+  const jt = fromText('فستان صيفي طويل بالورود\nJOD3.66 JOD3.72 -2%', 'https://jo.shein.com/x-p-1.html');
+  eq('نص: دينار أردني (JOD) ← الأصلي', [jt.price, jt.currency], [3.72, 'JOD']);
+  eq('نص: «د.أ»', fromText('فستان صيفي طويل بالورود\n3.72 د.أ', '').currency, 'JOD');
+  eq('نص: «د.إ» إماراتي مش أردني', fromText('فستان صيفي طويل بالورود\n13.72 د.إ', '').currency, 'AED');
+  eq('نص: «بدأ 2024» مش سعر', fromText('فستان صيفي طويل بالورود بدأ 2024\nUS$5.10', '').price, 5.1);
+  ok('دينار بدون ملاحظة «حوّله للدولار»', !jt.notes.some(n => /حوّله/.test(n)), JSON.stringify(jt.notes));
 }
 
 console.log('\n' + (fail ? '❌ فشل ' + fail + ' / نجح ' + pass : '✅ كل الاختبارات ناجحة (' + pass + ')'));
