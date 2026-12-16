@@ -39,7 +39,7 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
   pageHtml = fix('temu-rawdata.html');
   r = await call({ url: 'https://www.temu.com/womens-sweatshirt-g-601099512345678.html' });
   eq('ok', r.body.ok, true);
-  eq('السعر', r.body.price, 9.98);
+  eq('السعر الأصلي (بدون عرض)', r.body.price, 19.99);
 
   console.log('\n[3] شي إن: صفحة تحقق بشري (الواقع المُختبر)');
   pageHtml = '<html><head><title>Security verification</title></head><body><div id="captcha"></div> please verify you are a human </body></html>';

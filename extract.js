@@ -155,7 +155,9 @@
   }
 
   const TITLE_KEY = /^(goods_name|goodsName|productName|product_name|goods_title|goodsTitle|title|name|subject)$/i;
-  const PRICE_KEY = /(salePrice|sale_price|nowPrice|now_price|currentPrice|current_price|minPrice|min_price|activityPrice|activity_price|discountPrice|promotionPrice|sellPrice|price|amount)$/i;
+  const PRICE_KEY = /(salePrice|sale_price|nowPrice|now_price|currentPrice|current_price|minPrice|min_price|activityPrice|activity_price|discountPrice|promotionPrice|sellPrice|price|amount|msrp)$/i;
+  // السعر الأصلي (المشطوب) قبل أي عرض أو تنزيل — هو اللي منعتمده
+  const ORIG_KEY = /^(retail|original|orig|list|market|line|regular|compare_?at|old|was|strike_?through|reference)_?price$|^msrp$/i;
   const CUR_KEY = /^(currency|currencyCode|currency_code|priceCurrency|currencySymbol)$/i;
   const IMG_KEY = /(image|img|images|imageUrl|image_url|goods_img|goodsImage|gallery|picture|pics|thumb|thumbUrl|photo)$/i;
   const COLOR_KEY = /^(colou?r|colou?r_?name|colou?rs|colorName)$/i;
@@ -199,7 +201,7 @@
           if (!PRICE_KEY.test(k)) continue;
           const n = num(obj[k]);
           if (n == null || n <= 0 || n > 100000) continue;
-          const strong = /(sale|now|current|min|activity|discount|promotion)/i.test(k) ? 3 : 1;
+          const strong = ORIG_KEY.test(k) ? 4 : /(sale|now|current|min|activity|discount|promotion)/i.test(k) ? 3 : 1;
           cand.prices.push({ v: n, w: strong, key: k, tag });
         }
         // صور/خيارات داخل مصفوفات
@@ -221,9 +223,55 @@
     return cand;
   }
 
+  /* ---------- السعر الأصلي: بدون عروض ولا تنزيلات ----------
+     شي إن: كل خيار بـ sku_list إله salePrice (بعد الخصم/العرض) و retailPrice (الأصلي المشطوب)،
+     ونفس الخيار بـ JSON-LD برمزه (sku = sku_code) وسعره هناك = salePrice ← منبدّله بالأصلي.
+     بيرجع دالة: (رمز الخيار، سعر العرض) ← السعر الأصلي (أو نفس السعر إذا ما في خصم). */
+  function originalPrices(html) {
+    const bySku = new Map(), pairs = [];
+    const amt = (o) => (o && typeof o === 'object' ? num(o.amount) : null);
+    for (let from = 0, n = 0; n < 8; n++) {
+      const i = html.indexOf('"sku_list"', from);
+      if (i < 0) break;
+      from = i + 10;
+      if (!/^\s*:\s*\[/.test(html.slice(from, from + 8))) continue;
+      const list = tryParse(balanced(html, from));
+      if (!Array.isArray(list)) continue;
+      for (const x of list.slice(0, 300)) {
+        if (!x || typeof x !== 'object') continue;
+        const p = x.price && typeof x.price === 'object' ? x.price : {};
+        const q = x.priceInfo && typeof x.priceInfo === 'object' ? x.priceInfo : {};
+        const sale = amt(p.salePrice) ?? amt(q.salePrice), retail = amt(p.retailPrice) ?? amt(q.retailPrice);
+        if (!(retail > 0)) continue;
+        const e = { sale, retail };
+        if (x.sku_code) bySku.set(String(x.sku_code), e);
+        pairs.push(e);
+      }
+    }
+    return (code, sale) => {
+      if (sale == null) return sale;
+      let e = code != null ? bySku.get(String(code)) : null;
+      if (!e) {   // بلا رمز: بنفس سعر العرض، إذا كل الخيارات بهالسعر إلها نفس السعر الأصلي
+        const same = pairs.filter((x) => x.sale === sale);
+        if (same.length && same.every((x) => x.retail === same[0].retail)) e = same[0];
+      }
+      return e && e.retail > sale ? e.retail : sale;
+    };
+  }
+  // مواقع تانية: السعر المشطوب بـ JSON-LD (طريقة Google) ← priceSpecification بنوع ListPrice / StrikethroughPrice
+  function listPriceOf(offers) {
+    let best = null;
+    for (const sp of [].concat((offers && offers.priceSpecification) || [])) {
+      if (!sp || typeof sp !== 'object' || !/(ListPrice|StrikethroughPrice|MSRP|SRP)$/i.test(String(sp.priceType || ''))) continue;
+      const v = num(sp.price);
+      if (v > 0 && (best == null || v > best)) best = v;
+    }
+    return best;
+  }
+
   /* ---------- JSON-LD ---------- */
 
-  function fromJsonLd(blobs) {
+  function fromJsonLd(blobs, orig) {
     const out = {};
     const findProduct = (val) => {
       const list = [];
@@ -265,15 +313,17 @@
         const imgs = [].concat(p.image || []).map((x) => (typeof x === 'string' ? x : x && (x.url || x.contentUrl))).filter(Boolean);
         if (imgs.length) out.images = (out.images || []).concat(imgs);
         const offers = [].concat(p.offers || [])[0];
+        // السعر الأصلي (بدون عروض/تنزيلات): المشطوب بـ JSON-LD أو الأصلي من sku_list، وإلا السعر نفسه
+        const full = (sale) => (sale == null ? null : Math.max(sale, listPriceOf(offers) || 0, (orig ? orig(p.sku, sale) : sale) || 0));
         if (offers) {
-          out.price = out.price ?? num(offers.price ?? offers.lowPrice ?? offers.highPrice);
+          out.price = out.price ?? full(num(offers.price ?? offers.lowPrice ?? offers.highPrice));
           out.currency = out.currency || (offers.priceCurrency || '').toUpperCase() || undefined;
           const av = String(offers.availability || '');
           if (av) out.availability = av;
         }
         if (p.color) out.colors = [].concat(p.color).filter((x) => typeof x === 'string');
         if (p.size) out.sizes = [].concat(p.size).filter((x) => typeof x === 'string');
-        const pr = offers ? num(offers.price ?? offers.lowPrice) : null;
+        const pr = offers ? full(num(offers.price ?? offers.lowPrice)) : null;
         if (pr != null && pr > 0) out.skus.push({
           color: typeof p.color === 'string' && p.color.trim() ? p.color.trim() : null,
           size: typeof p.size === 'string' && p.size.trim() ? p.size.trim() : null,
@@ -366,7 +416,7 @@
     const meta = metaMap(html);
     const blobs = jsonBlobs(html);
     const cand = scanTrees(blobs);
-    const ld = fromJsonLd(blobs);
+    const ld = fromJsonLd(blobs, originalPrices(html));
 
     // العنوان: JSON-LD ← الحالة المدمجة ← og:title ← <title>
     let title = tidyTitle(ld.title || '');
@@ -377,7 +427,7 @@
     if (!title) title = tidyTitle(meta['og:title'] || meta['twitter:title'] || meta['<title>'] || '');
     if (!title) notes.push('لم نجد عنوان المنتج — اكتبه يدويًا.');
 
-    // السعر: JSON-LD ← الحالة المدمجة (مع تفضيل sale/now) ← meta
+    // السعر الأصلي قبل العروض والتنزيلات: JSON-LD (مع الأصلي من sku_list) ← الحالة المدمجة (الأصلي ثم sale/now) ← meta
     let price = ld.price ?? null;
     let currency = (ld.currency || '').toUpperCase() || null;
     if (price == null) {
@@ -534,11 +584,23 @@
       /(?:US\$|USD|\$|SAR|ر\.?\s?س|AED|د\.?\s?إ|€|£)\s*(\d+(?:[.,]\d{1,2})?)/i,
       /(\d+(?:[.,]\d{1,2})?)\s*(?:US\$|USD|\$|SAR|ر\.?\s?س|AED|د\.?\s?إ|€|£)/i
     ];
-    for (const re of priceRes) {
+    // صيغة «الرقم ثم الرمز» (مثل «4.96$ 4.87$»): أول رمز بعده رقم بيكون تابع للرقم اللي قبله ← نبدأ بالصيغة التانية
+    const m0 = oneline.match(priceRes[0]);
+    const resOrder = m0 && /\d+[.,]\d{1,2}\s*$/.test(oneline.slice(0, m0.index)) ? [priceRes[1], priceRes[0]] : priceRes;
+    const OFF = /(?:-\s?\d{1,2}\s?[%٪]|\d{1,2}\s?[%٪]\s*(?:off|خصم)|(?:خصم|off)\s*\d{1,2}\s?[%٪])/i;
+    for (const re of resOrder) {
       const m = oneline.match(re);
       if (!m) continue;
-      const v = parseFloat(String(m[1]).replace(/,/g, '.'));
+      let v = parseFloat(String(m[1]).replace(/,/g, '.'));
       if (!(v > 0) || v > 100000) continue;
+      // سعرين جنب بعض مع نسبة خصم (مثل «US$4.87 US$4.96 -2%» أو «4.96$ 4.87$ خصم 2%») ← الأصلي (الأعلى)، بدون عروض ولا تنزيلات
+      const after = oneline.slice(m.index + m[0].length, m.index + m[0].length + 60);
+      const m2 = after.match(/^\s*[|~–—-]?\s*(?:(?:US\$|USD|\$|SAR|ر\.?\s?س|AED|د\.?\s?إ|€|£)\s*(\d+(?:[.,]\d{1,2})?)|(\d+(?:[.,]\d{1,2})?)\s*(?:US\$|USD|\$|SAR|ر\.?\s?س|AED|د\.?\s?إ|€|£))/i);
+      if (m2) {
+        const rest = after.slice(m2.index + m2[0].length), before = oneline.slice(Math.max(0, m.index - 20), m.index);
+        const v2 = parseFloat(String(m2[1] || m2[2]).replace(/,/g, '.'));
+        if ((new RegExp('^\\s*[|~–—]?\\s*' + OFF.source, 'i').test(rest) || new RegExp(OFF.source + '\\s*[|~–—]?\\s*$', 'i').test(before)) && v2 > v && v2 <= v * 10) v = v2;
+      }
       price = v;
       for (const [rx, code] of CUR) if (rx.test(m[0])) { currency = code; break; }
       break;
@@ -703,5 +765,5 @@
     return { url: u.origin + u.pathname + (u.search ? '?' + u.searchParams.toString() : ''), source: sourceOf(u.href) };
   }
 
-  return { fromHtml, fromText, fromShare, cleanUrl, route, sourceOf, tidyTitle, tidyImage, storeDesc, categoryPath, version: '1.6.0' };
+  return { fromHtml, fromText, fromShare, cleanUrl, route, sourceOf, tidyTitle, tidyImage, storeDesc, categoryPath, version: '1.7.0' };
 }));

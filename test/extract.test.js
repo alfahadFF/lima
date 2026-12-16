@@ -34,7 +34,7 @@ console.log('\n[2] تيمو — window.rawData بلا JSON-LD');
   const r = fromHtml(fix('temu-rawdata.html'), 'https://www.temu.com/womens-sweatshirt-g-601099512345678.html');
   eq('المصدر', r.source, 'temu');
   ok('العنوان يحتوي Sweatshirt', /Sweatshirt/.test(r.title), r.title);
-  eq('السعر مفضّلًا salePrice', r.price, 9.98);
+  eq('السعر الأصلي (marketPrice) بدل سعر العرض salePrice', r.price, 19.99);
   eq('العملة', r.currency, 'USD');
   ok('صورتان', r.images.length >= 2, 'عدد=' + r.images.length);
   eq('الوصف من meta', r.description, "Women's casual crew neck sweatshirt, soft fleece inside.");
@@ -92,7 +92,7 @@ console.log('\n[7] الوضع النصي — نص منسوخ من متصفح ا�
   const r = fromText(txt, 'https://us.shein.com/x-p-123.html');
   eq('الوضع', r.mode, 'text');
   eq('العنوان', r.title, "Women's Floral Print Midi Dress");
-  eq('السعر', r.price, 18.5);
+  eq('السعر الأصلي قبل الخصم (مش سعر العرض)', r.price, 29);
   eq('العملة', r.currency, 'USD');
   eq('المقاسات كاملة', r.sizes, ['S', 'M', 'L', 'XL']);
   eq('لون واحد', r.colors, ['وردي']);
@@ -255,6 +255,44 @@ console.log('\n[تصنيف] سلسلة تصنيف شي إن الحقيقية (ر
   eq('شي إن بلا cateInfos ← بلا تصنيف (BreadcrumbList عندهم مخربط)', g.categories, []);
   const bc = '<html><head><title>Blue Mug</title><script type="application/ld+json">{"@type":"BreadcrumbList","itemListElement":[{"position":1,"name":"Home","item":"https://x.com/"},{"position":2,"name":"Kitchen","item":"https://x.com/k"},{"position":3,"name":"Mugs","item":"https://x.com/k/m"},{"position":4,"name":"Blue Mug","item":"https://x.com/p/1"}]}</script></head><body>' + 'x'.repeat(500) + '</body></html>';
   eq('موقع آخر: BreadcrumbList بدون «Home» واسم المنتج', fromHtml(bc, 'https://x.com/p/1').categories.map(n => n.name), ['Kitchen', 'Mugs']);
+}
+
+console.log('\n[R] السعر الأصلي بدون عروض ولا تنزيلات');
+{
+  const r = fromHtml(fix('shein-retail.html'), 'https://ar.shein.com/x-p-453108758.html');
+  eq('شي إن: السعر الأساسي = الأصلي (retailPrice) مش سعر العرض', r.price, 10.59);
+  eq('شي إن: سعر كل خيار = الأصلي', r.skus.map(v => v.price), [10.59, 7.07, 7.07, 5]);
+  eq('شي إن: الخيارات بأسمائها', r.skus.map(v => v.color), ['قطعتين', 'أوراق الشاي', 'إطار فضي', 'بدون خصم']);
+  eq('شي إن: المخزون ما تغيّر', r.skus.map(v => v.inStock), [true, true, false, true]);
+
+  // صفحة شي إن بدون sku_list ← نفس سعر JSON-LD (ما في شي نبدّله)
+  const plain = fix('shein-retail.html').replace(/<body>[\s\S]*<\/body>/, '<body></body>');
+  eq('بدون بيانات أصلية ← نفس السعر', fromHtml(plain, 'https://ar.shein.com/x-p-453108758.html').price, 9.83);
+
+  // مواقع تانية: السعر المشطوب بـ JSON-LD (StrikethroughPrice / ListPrice)
+  const ld = (spec) => '<script type="application/ld+json">' + JSON.stringify({ '@context': 'https://schema.org', '@type': 'Product', name: 'Wireless Earbuds Pro Max Bluetooth', image: 'https://img.example.com/e1.jpg',
+    offers: { '@type': 'Offer', price: '19.99', priceCurrency: 'USD', priceSpecification: spec } }) + '</script>';
+  eq('JSON-LD: StrikethroughPrice', fromHtml(ld([{ '@type': 'UnitPriceSpecification', priceType: 'https://schema.org/StrikethroughPrice', price: '39.99', priceCurrency: 'USD' }]), 'https://shop.example.com/p/1').price, 39.99);
+  eq('JSON-LD: ListPrice', fromHtml(ld({ '@type': 'UnitPriceSpecification', priceType: 'ListPrice', price: 25 }), 'https://shop.example.com/p/1').price, 25);
+  eq('JSON-LD: بدون سعر مشطوب ← نفس السعر', fromHtml(ld([{ '@type': 'UnitPriceSpecification', price: '19.99' }]), 'https://shop.example.com/p/1').price, 19.99);
+
+  // الحالة المدمجة: originalPrice/listPrice قبل salePrice
+  const st = (o) => '<script>window.__NEXT_DATA__ = ' + JSON.stringify({ props: { product: Object.assign({ productName: 'Soft Knit Cardigan Sweater' }, o) } }) + '</script>';
+  eq('مدمجة: originalPrice', fromHtml(st({ salePrice: 8.5, originalPrice: '12.00' }), 'https://shop.example.com/p/2').price, 12);
+  eq('مدمجة: list_price', fromHtml(st({ sale_price: 8.5, list_price: 11 }), 'https://shop.example.com/p/2').price, 11);
+  eq('مدمجة: بدون أصلي ← salePrice', fromHtml(st({ salePrice: 8.5, price: 30 }), 'https://shop.example.com/p/2').price, 8.5);
+
+  // النص الملصوق
+  eq('نص: الأصلي بعد سعر العرض (‎-%)', fromText('فستان صيفي طويل بالورود\nUS$4.87\nUS$4.96\n-2%', '').price, 4.96);
+  eq('نص: «خصم 36%»', fromText('فستان صيفي طويل بالورود\nUS$18.50 US$29.00 خصم 36%', '').price, 29);
+  eq('نص: «36% off»', fromText('Floral Print Midi Dress Women\n$18.50 $29.00 36% OFF', '').price, 29);
+  eq('نص: الأصلي أولًا', fromText('Floral Print Midi Dress Women\nUS$29.00 US$18.50 -36%', '').price, 29);
+  eq('نص: سعرين بلا خصم ← الأول', fromText('Floral Print Midi Dress Women\nUS$18.50\nUS$3.00 شحن', '').price, 18.5);
+  eq('نص: «الرقم ثم الرمز» الأصلي أولًا', fromText('فستان صيفي طويل بالورود\n4.96$ 4.87$ خصم 2%', '').price, 4.96);
+  eq('نص: «الرقم ثم الرمز» العرض أولًا', fromText('فستان صيفي طويل بالورود\n4.87$ 4.96$ -2%', '').price, 4.96);
+  eq('نص: الخصم قبل السعرين', fromText('Floral Print Midi Dress Women\n-36% US$18.50 US$29.00', '').price, 29);
+  eq('نص: «2 $18.50» ← 18.5', fromText('Floral Print Midi Dress Women Pack of 2 $18.50', '').price, 18.5);
+  eq('نص: ر.س', fromText('فستان صيفي طويل بالورود\nر.س 18.33 ر.س 18.66 -2%', '').price, 18.66);
 }
 
 console.log('\n' + (fail ? '❌ فشل ' + fail + ' / نجح ' + pass : '✅ كل الاختبارات ناجحة (' + pass + ')'));
