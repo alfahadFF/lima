@@ -46,7 +46,7 @@
   ]);
   if (p.error || c.error) { grid.innerHTML = empty('تعذر تحميل المنتجات. حاول مرة ثانية.'); return; }
 
-  const all = p.data, cats = c.data.filter(x => x.slug !== FX_SLUG);   // صف سعر الصرف مش فئة
+  const all = p.data, cats = c.data;
   let path = [], q = '';   // path: الفئات المختارة من الرئيسية للفرعية
 
   // فئات شجرية مثل شي إن: الـ slug «t-3631-1765-…» = مسار التصنيف، والأب = أقرب مسار أقصر موجود

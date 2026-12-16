@@ -7,9 +7,9 @@ const money = n => CONFIG.CURRENCY + (Math.round(Number(n) * 100) / 100).toLocal
 const empty = m => `<p class="empty">${esc(m)}</p>`;
 const configReady = () => !/YOUR-/.test(CONFIG.SUPABASE_URL + CONFIG.SUPABASE_ANON_KEY);
 /* ---------- العملة: الزبون يختار ليرة سورية أو دولار (الافتراضي ليرة) ----------
-   أسعار المنتجات محفوظة بالدولار. سعر الدولار بالليرة يحدده صاحب المتجر من لوحة التحكم،
-   ومحفوظ بصف مخفي بجدول الفئات (slug = FX_SLUG، والسعر بخانة name) — بدون أي تعديل على قاعدة البيانات. */
-const FX_SLUG = 'x-usd-syp';
+   أسعار المنتجات محفوظة بالدولار. سعر الدولار بالليرة الجديدة = سعر الشارع (مبيع، مش المركزي)،
+   يتجاب تلقائيًا من دالة fx-rate (تتحدث كل نص ساعة)، والسعر بالليرة يتقرّب لأقرب 5 ليرات جديدة (= 500 قديمة). */
+const FX_URL = '/.netlify/functions/fx-rate', FX_TTL = 15 * 60e3, SYP_STEP = 5;
 let memCur = 'SYP';
 const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
 const FX = {
@@ -23,15 +23,17 @@ const FX = {
   ready: null
 };
 FX.ready = (async () => {
-  if (!configReady()) return;
+  if (store.get('sl_fx') && Date.now() - (+store.get('sl_fx_at') || 0) < FX_TTL) return;   // سعر جديد محفوظ عند الزبون
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 3500);
   try {
-    const q = sb.from('categories').select('name').eq('slug', FX_SLUG).order('created_at', { ascending: false }).limit(1);
-    const { data } = await Promise.race([q, new Promise(r => setTimeout(() => r({}), 3000))]);
-    const v = data && data[0] ? parseFloat(String(data[0].name).replace(/,/g, '')) : NaN;
-    if (v > 0) { FX.rate = v; store.set('sl_fx', v); }
-  } catch (e) {}
+    const j = await (await fetch(FX_URL, { signal: ctl.signal })).json();
+    const v = Number(j && j.rate);
+    if (j && j.ok && v > 0) { FX.rate = v; store.set('sl_fx', v); store.set('sl_fx_at', Date.now()); }
+  } catch (e) {}                                   // ما وصل ← آخر سعر محفوظ أو CONFIG.USD_SYP
+  finally { clearTimeout(t); }
 })();
-const sypOf = usd => Math.round(Number(usd) * FX.rate);
+// بالليرة: لأقرب 5 ليرات جديدة (= 500 قديمة)
+const sypOf = usd => { const v = Math.round(Number(usd) * FX.rate / SYP_STEP) * SYP_STEP; return usd > 0 ? Math.max(SYP_STEP, v) : 0; };
 const fmtSyp = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 0 }) + ' ل.س';
 // سعر للزبون بالعملة المختارة (السعر المحفوظ بالدولار)
 const showPrice = usd => FX.cur === 'SYP' ? fmtSyp(sypOf(usd)) : money(usd);
