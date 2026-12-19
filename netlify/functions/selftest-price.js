@@ -14,7 +14,17 @@ exports.handler = async (event) => {
   }
   const url = q.url || '';
   if (!/^https:\/\/(ar|jo)\.shein\.com\/x-p-\d{5,}\.html$/.test(url)) return { statusCode: 400, body: 'bad url' };
-  global.fetch = (u, o) => String(u).includes('/auth/v1/user') ? Promise.resolve(new Response('{"id":"t"}', { status: 200 })) : real(u, o);
+  const trace = [];
+  global.fetch = async (u, o) => {
+    if (String(u).includes('/auth/v1/user')) return new Response('{"id":"t"}', { status: 200 });
+    const t0 = Date.now(), r = await real(u, o);
+    try {
+      const t = await r.clone().text();
+      const am = k => [...new Set([...t.matchAll(new RegExp('"' + k + '"\\s*:\\s*\\{[^{}]*?"amount"\\s*:\\s*"([\\d.]+)"', 'g'))].map(m => m[1]))].slice(0, 6);
+      trace.push([String(u).replace('https://', '').slice(0, 40), r.status, Date.now() - t0, (t.match(/"priceCurrency"\s*:\s*"([A-Z]{3})"/) || [])[1], am('retailPrice').join('/'), am('salePrice').join('/')]);
+    } catch (e) { trace.push([String(u).slice(0, 40), 'ERR ' + e.message]); }
+    return r;
+  };
   try {
     const { handler } = require('./import-product.js');
     const t0 = Date.now();
@@ -22,6 +32,6 @@ exports.handler = async (event) => {
     const j = JSON.parse(r.body);
     return { statusCode: 200, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }, body: JSON.stringify({
       url, ms: Date.now() - t0, ok: j.ok, cur: j.currency, price: j.price, badPrice: j.badPrice, notJo: j.notJo, patterns: j.patterns,
-      skus: (j.skus || []).length, sp: [...new Set((j.skus || []).map(v => v.price))].slice(0, 10), err: j.error }) };
+      skus: (j.skus || []).length, sp: [...new Set((j.skus || []).map(v => v.price))].slice(0, 10), err: j.error, trace }) };
   } finally { global.fetch = real; }
 };
