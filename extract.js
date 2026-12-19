@@ -261,6 +261,40 @@
       return e && e.retail > sale ? e.retail : sale;
     };
   }
+  /* ---------- خيارات شي إن الإضافية (غير المقاس) ----------
+     بعض المنتجات إلها خيار تاني غير المقاس (مثل «نوع الموديلات»: ‎#1، ‎#2…) كل واحد بسعره ومخزونه،
+     بس JSON-LD ما فيه غير المقاس ← كل الخيارات بتطلع «مقاس واحد» وبيضيعوا. الخيار موجود بـ sku_list (sku_sale_attr) برمز الخيار.
+     بيرجع { bySku: رمز الخيار ← [{name, value}] (من غير المقاس)، rank: ترتيب القيم متل شي إن (skc_sale_attr) }. */
+  function skuOptions(html) {
+    const bySku = new Map(), rank = new Map();
+    const isSize = (a) => String(a.attr_id) === '87' || String(a.isSize) === '1' || /^(ال)?مقاس$|^size$/i.test(String(a.attr_name || '').trim());
+    for (let from = 0, n = 0; n < 8; n++) {
+      const i = html.indexOf('"sku_list"', from);
+      if (i < 0) break;
+      from = i + 10;
+      if (!/^\s*:\s*\[/.test(html.slice(from, from + 8))) continue;
+      const list = tryParse(balanced(html, from));
+      if (!Array.isArray(list)) continue;
+      for (const x of list.slice(0, 300)) {
+        if (!x || typeof x !== 'object' || !x.sku_code || bySku.has(String(x.sku_code))) continue;
+        const attrs = (Array.isArray(x.sku_sale_attr) ? x.sku_sale_attr : [])
+          .filter((a) => a && typeof a === 'object' && !isSize(a) && typeof a.attr_value_name === 'string' && a.attr_value_name.trim())
+          .map((a) => ({ name: String(a.attr_name || '').trim(), value: a.attr_value_name.trim() }));
+        if (attrs.length) bySku.set(String(x.sku_code), attrs);
+      }
+    }
+    const k = html.indexOf('"skc_sale_attr"');
+    const at = k < 0 ? -1 : html.indexOf('[', k);
+    const groups = at > 0 && at - k < 24 ? tryParse(balanced(html, at)) : null;
+    for (const g of Array.isArray(groups) ? groups : []) {
+      if (!g || typeof g !== 'object' || isSize(g)) continue;
+      for (const v of Array.isArray(g.attr_value_list) ? g.attr_value_list : []) {
+        const name = v && typeof v.attr_value_name === 'string' ? v.attr_value_name.trim() : '';
+        if (name && !rank.has(name)) rank.set(name, rank.size);
+      }
+    }
+    return { bySku, rank };
+  }
   // مواقع تانية: السعر المشطوب بـ JSON-LD (طريقة Google) ← priceSpecification بنوع ListPrice / StrikethroughPrice
   function listPriceOf(offers) {
     let best = null;
@@ -274,7 +308,7 @@
 
   /* ---------- JSON-LD ---------- */
 
-  function fromJsonLd(blobs, orig) {
+  function fromJsonLd(blobs, orig, extra) {
     const out = {};
     const findProduct = (val) => {
       const list = [];
@@ -327,14 +361,27 @@
         if (p.color) out.colors = [].concat(p.color).filter((x) => typeof x === 'string');
         if (p.size) out.sizes = [].concat(p.size).filter((x) => typeof x === 'string');
         const pr = offers ? full(num(offers.price ?? offers.lowPrice)) : null;
+        const color = typeof p.color === 'string' && p.color.trim() ? p.color.trim() : null;
+        const size = typeof p.size === 'string' && p.size.trim() ? p.size.trim() : null;
+        // خيار إضافي من sku_list (مثل «نوع الموديلات») ← بيصير هو اسم الخيار (ومعه اللون إذا كان لون خاص بالخيار)
+        const more = extra && p.sku != null ? (extra.bySku.get(String(p.sku)) || []).map((a) => a.value).filter((v) => v !== size && v !== color) : [];
         if (pr != null && pr > 0) out.skus.push({
-          color: typeof p.color === 'string' && p.color.trim() ? p.color.trim() : null,
-          size: typeof p.size === 'string' && p.size.trim() ? p.size.trim() : null,
+          color,
+          size,
+          _more: more.length ? (color && color !== groupColor ? color + ' - ' : '') + more.join(' - ') : null,
+          _rank: more.length && extra.rank.has(more[0]) ? extra.rank.get(more[0]) : 1e6,
           price: pr,
           inStock: !/OutOfStock|SoldOut|Discontinued/i.test(String(offers.availability || ''))
         });
       }
     }
+    // الخيار الإضافي بيفرّق بين الخيارات (قيمتين أو أكتر) ← اسم كل خيار = قيمته، وبترتيب شي إن
+    if (new Set(out.skus.map((v) => v._more).filter(Boolean)).size > 1) {
+      out.skus.forEach((v) => { if (v._more) v.color = v._more; });
+      out.skus.sort((a, b) => a._rank - b._rank);
+      out.extraOptions = true;
+    }
+    out.skus.forEach((v) => { delete v._more; delete v._rank; });
     return out;
   }
 
@@ -419,7 +466,7 @@
     const meta = metaMap(html);
     const blobs = jsonBlobs(html);
     const cand = scanTrees(blobs);
-    const ld = fromJsonLd(blobs, originalPrices(html));
+    const ld = fromJsonLd(blobs, originalPrices(html), skuOptions(html));
 
     // العنوان: JSON-LD ← الحالة المدمجة ← og:title ← <title>
     let title = tidyTitle(ld.title || '');
@@ -461,6 +508,7 @@
     let colors = uniqStrings(cand.colors);
     let sizes = uniqStrings(cand.sizes);
     if (!colors.length && ld.colors) colors = uniqStrings(ld.colors);
+    if (ld.extraOptions) colors = uniqStrings(ld.skus.map((v) => v.color).filter(Boolean));   // الخيارات الإضافية هي الألوان/الخيارات
     if (!sizes.length && ld.sizes) sizes = uniqStrings(ld.sizes);
     const skuOut = variantsFromSkus(cand.skus, colors, sizes);
 
@@ -768,5 +816,5 @@
     return { url: u.origin + u.pathname + (u.search ? '?' + u.searchParams.toString() : ''), source: sourceOf(u.href) };
   }
 
-  return { fromHtml, fromText, fromShare, cleanUrl, route, sourceOf, tidyTitle, tidyImage, storeDesc, categoryPath, version: '1.9.0' };
+  return { fromHtml, fromText, fromShare, cleanUrl, route, sourceOf, tidyTitle, tidyImage, storeDesc, categoryPath, version: '1.10.0' };
 }));

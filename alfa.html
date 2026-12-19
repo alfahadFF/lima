@@ -94,11 +94,7 @@
         <div class="field"><label for="f-final">سعر البيع</label><input class="in" id="f-final" readonly></div>
       </div>
       <p class="muted" id="f-calc" style="margin:-4px 0 14px"></p>
-      <div class="two">
-        <div class="field"><label for="f-cat">الفئة</label><select class="in" id="f-cat"></select></div>
-        <div class="field"><label for="f-status">الحالة</label>
-          <select class="in" id="f-status"><option value="draft">مسودة</option><option value="published">منشور</option><option value="hidden">مخفي</option></select></div>
-      </div>
+      <div class="field"><label for="f-cat">الفئة</label><select class="in" id="f-cat"></select></div>
       <div class="field"><label for="f-desc">الوصف</label><textarea class="in" id="f-desc"></textarea></div>
       <div class="field"><label for="f-images">روابط الصور (رابط بكل سطر، الأول هو الرئيسي)</label><textarea class="in" id="f-images" dir="ltr"></textarea></div>
       <div class="two">
@@ -108,7 +104,8 @@
       <button class="btn sm ghost" id="gen" type="button">توليد الخيارات</button>
       <div id="vlist" style="margin:12px 0 18px"></div>
       <div class="acts">
-        <button class="btn" id="save" type="button">حفظ</button>
+        <button class="btn" id="save" type="button">حفظ ونشر</button>
+        <button class="btn ghost" id="save-draft" type="button">حفظ كمسودة</button>
         <button class="btn ghost" id="cancel" type="button">إلغاء</button>
         <button class="btn bad" id="del" type="button" hidden>حذف المنتج</button>
       </div>
@@ -379,7 +376,7 @@ function resetForm() {
   // نمرّ على العناصر الموجودة فقط — أي حقل محذوف لا يوقف الدالة
   ['f-title', 'f-url', 'f-jod', 'f-price', 'f-desc', 'f-images', 'f-colors', 'f-sizes', 'imp-html', 'one']
     .forEach(id => { const el = $('#' + id); if (el) el.value = ''; });
-  $('#f-margin').value = MARKUP.toFixed(2); setAutoCat(null); $('#f-cat').value = ''; $('#f-status').value = 'draft';
+  $('#f-margin').value = MARKUP.toFixed(2); setAutoCat(null); $('#f-cat').value = '';
   $('#ftitle').textContent = 'منتج جديد'; $('#tabform').textContent = 'منتج جديد'; $('#del').hidden = true;
   renderVariants(); calcFinal();
 }
@@ -670,7 +667,7 @@ async function edit(id) {
   resetForm(); editing = id;
   $('#f-title').value = p.title; $('#f-url').value = p.source_url || ''; setUsd(p.shein_price);
   const m0 = p.final_price != null && p.shein_price != null ? r2(p.final_price - p.shein_price) : MARKUP;
-  $('#f-margin').value = m0.toFixed(2); $('#f-cat').value = p.category_id || ''; $('#f-status').value = p.status;
+  $('#f-margin').value = m0.toFixed(2); $('#f-cat').value = p.category_id || '';
   $('#f-desc').value = p.description || '';
   $('#f-images').value = p.product_images.sort((a, b) => a.sort_order - b.sort_order).map(i => i.url).join('\n');
   variants = p.product_variants.map(v => ({ color: v.color, size: v.size, in_stock: v.in_stock, price_override: v.price_override,
@@ -682,7 +679,8 @@ async function edit(id) {
   tab('form'); window.scrollTo(0, 0);
 }
 
-async function save() {
+// «حفظ ونشر» ← منشور (بيظهر للزباين)، «حفظ كمسودة» ← مسودة (ما بيظهر)
+async function save(status) {
   const title = $('#f-title').value.trim(), price = parseFloat($('#f-price').value);
   if (!title || !(price >= 0)) return toast('الاسم والسعر مطلوبان');
   if (fieldsDirty || !variants.length) genVariants();
@@ -690,9 +688,9 @@ async function save() {
   const row = {
     title, source_url: $('#f-url').value.trim() || null, shein_price: price,
     margin_percent: percentFor(price, add), category_id: $('#f-cat').value || null,
-    description: $('#f-desc').value.trim() || null, status: $('#f-status').value
+    description: $('#f-desc').value.trim() || null, status
   };
-  const btn = $('#save'); btn.disabled = true;
+  const btns = [$('#save'), $('#save-draft')]; btns.forEach(b => { b.disabled = true; });
   try {
     if (row.category_id === '__auto__') row.category_id = pendingCat ? await ensureCatPath(pendingCat) : null;
     const write = () => (editing ? sb.from('products').update(row).eq('id', editing) : sb.from('products').insert(row)).select('id,code,final_price').single();
@@ -708,12 +706,13 @@ async function save() {
     if (imgs.length) { r = await sb.from('product_images').insert(imgs.map((url, i) => ({ product_id: id, url, sort_order: i }))); if (r.error) throw r.error; }
     r = await sb.from('product_variants').insert(variants.map(v => ({ product_id: id, color: v.color, size: v.size, in_stock: v.in_stock, price_override: v.price_override })));
     if (r.error) throw r.error;
-    toast('تم الحفظ. الكود: ' + data.code);
+    toast((status === 'published' ? 'تم الحفظ والنشر ✓' : 'تم الحفظ كمسودة ✓') + ' الكود: ' + data.code);
     await loadProducts(); resetForm(); tab('products'); loadCats();
   } catch (e) { toast(e.message || 'تعذر الحفظ'); }
-  finally { btn.disabled = false; }
+  finally { btns.forEach(b => { b.disabled = false; }); }
 }
-$('#save').addEventListener('click', save);
+$('#save').addEventListener('click', () => save('published'));
+$('#save-draft').addEventListener('click', () => save('draft'));
 
 /* ---------- تحديث المنتجات المحفوظة من شي إن (بنفس الكود) ----------
    صورة كل لون/نقشة + سعر كل خيار (سعر شي إن + الزيادة) + المخزون + الفئة. الكود والاسم والوصف والحالة ما بتتغير.

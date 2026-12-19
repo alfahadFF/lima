@@ -316,6 +316,26 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
     eq('صفحة بالدولار ← بلا فحص ولا طلب إضافي', [r.body.price, r.body.badPrice, asked.includes('https://jo.shein.com/x-p-20832643.html')], [10.59, undefined, false]);
   }
 
+  console.log('\n[11] رابط مشاركة لمنتج بخيار إضافي (نوع الموديلات): كل الخيارات بأسعارها توصل للوحة');
+  {
+    const asked = [];
+    global.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes('/auth/v1/user')) return new Response('{}', { status: 200 });
+      asked.push(u);
+      if (u.startsWith('https://onelink.shein.com/')) return new Response(fix('shein-onelink.html').replace(/77417590/g, '45249236'), { status: 200 });
+      if (u === 'https://jo.shein.com/x-p-45249236.html') return new Response(fix('shein-extra-attr.html'), { status: 200 });
+      if (u === 'https://jo.shein.com/x-p-20832643.html') return new Response(fix('shein-extra-attr.html').replace(/"price": "1\.71"/g, '"price": "1.20"').replace(/"amount": "1\.80"/g, '"amount": "1.20"'), { status: 200 });
+      return new Response('', { status: 404 });
+    };
+    r = await call({ url: 'https://onelink.shein.com/64/6bru4yeo4nl1?shc=2_RhmcwiISDiE' });
+    eq('ok + بالدينار + بلا أسعار مضروبة', [r.body.ok, r.body.currency, r.body.price, r.body.badPrice, r.body.partial], [true, 'JOD', 1.8, undefined, undefined]);
+    eq('7 خيارات بأسعارها ومخزونها', r.body.skus.map(v => [v.color, v.price, v.inStock]), [['#1', 1.8, true], ['#2', 1.8, true], ['#3', 1.8, true], ['#5', 1.9, true], ['#6', 2, false],
+      ['حافة سنبلة القمح على شكل ماسة', 1.7, true], ['حافة سنبلة القمح المستديرة المزدوجة', 1.9, true]]);
+    eq('الألوان/الخيارات للوحة', r.body.colors.length, 7);
+    ok('صفحة المنتج من شي إن الأردن', asked.includes('https://jo.shein.com/x-p-45249236.html'), JSON.stringify(asked));
+  }
+
   global.fetch = realFetch;
   console.log('\n' + (fail ? '❌ فشل ' + fail + ' / نجح ' + pass : '✅ كل الاختبارات ناجحة (' + pass + ')'));
   process.exit(fail ? 1 : 0);
