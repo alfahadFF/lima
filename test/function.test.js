@@ -316,7 +316,7 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
     eq('صفحة بالدولار ← بلا فحص ولا طلب إضافي', [r.body.price, r.body.badPrice, asked.includes('https://jo.shein.com/x-p-20832643.html')], [10.59, undefined, false]);
   }
 
-  console.log('\n[11] رابط مشاركة لمنتج بخيار إضافي (نوع الموديلات): كل الخيارات بأسعارها توصل للوحة');
+  console.log('\n[11] رابط مشاركة لمنتج بخيار تالت (نوع الموديلات): كل الخيارات بأسعارها توصل للوحة');
   {
     const asked = [];
     global.fetch = async (url) => {
@@ -330,9 +330,11 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
     };
     r = await call({ url: 'https://onelink.shein.com/64/6bru4yeo4nl1?shc=2_RhmcwiISDiE' });
     eq('ok + بالدينار + بلا أسعار مضروبة', [r.body.ok, r.body.currency, r.body.price, r.body.badPrice, r.body.partial], [true, 'JOD', 1.8, undefined, undefined]);
-    eq('7 خيارات بأسعارها ومخزونها', r.body.skus.map(v => [v.color, v.price, v.inStock]), [['#1', 1.8, true], ['#2', 1.8, true], ['#3', 1.8, true], ['#5', 1.9, true], ['#6', 2, false],
-      ['حافة سنبلة القمح على شكل ماسة', 1.7, true], ['حافة سنبلة القمح المستديرة المزدوجة', 1.9, true]]);
-    eq('الألوان/الخيارات للوحة', r.body.colors.length, 7);
+    eq('7 خيارات: اللون + المقاس + نوع الموديلات، بأسعارها ومخزونها', r.body.skus.map(v => [v.color, v.size, v.model, v.price, v.inStock]), [
+      ['متعدد الألوان', 'مقاس واحد', '#1', 1.8, true], ['متعدد الألوان', 'مقاس واحد', '#2', 1.8, true], ['متعدد الألوان', 'مقاس واحد', '#3', 1.8, true],
+      ['متعدد الألوان', 'مقاس واحد', '#5', 1.9, true], ['متعدد الألوان', 'مقاس واحد', '#6', 2, false],
+      ['متعدد الألوان', 'مقاس واحد', 'حافة سنبلة القمح على شكل ماسة', 1.7, true], ['متعدد الألوان', 'مقاس واحد', 'حافة سنبلة القمح المستديرة المزدوجة', 1.9, true]]);
+    eq('للوحة: لون واحد، مقاس واحد، 7 نوع موديلات باسمها', [r.body.colors, r.body.sizes, r.body.models.length, r.body.modelName], [['متعدد الألوان'], ['مقاس واحد'], 7, 'نوع الموديلات']);
     ok('صفحة المنتج من شي إن الأردن', asked.includes('https://jo.shein.com/x-p-45249236.html'), JSON.stringify(asked));
   }
 

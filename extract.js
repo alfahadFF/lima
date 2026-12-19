@@ -363,25 +363,26 @@
         const pr = offers ? full(num(offers.price ?? offers.lowPrice)) : null;
         const color = typeof p.color === 'string' && p.color.trim() ? p.color.trim() : null;
         const size = typeof p.size === 'string' && p.size.trim() ? p.size.trim() : null;
-        // خيار إضافي من sku_list (مثل «نوع الموديلات») ← بيصير هو اسم الخيار (ومعه اللون إذا كان لون خاص بالخيار)
-        const more = extra && p.sku != null ? (extra.bySku.get(String(p.sku)) || []).map((a) => a.value).filter((v) => v !== size && v !== color) : [];
+        // خيار تالت من sku_list (مثل «نوع الموديلات»: ‎#1، ‎#2…) ← model، واسمه modelName
+        const more = extra && p.sku != null ? (extra.bySku.get(String(p.sku)) || []).filter((a) => a.value !== size && a.value !== color) : [];
         if (pr != null && pr > 0) out.skus.push({
           color,
           size,
-          _more: more.length ? (color && color !== groupColor ? color + ' - ' : '') + more.join(' - ') : null,
-          _rank: more.length && extra.rank.has(more[0]) ? extra.rank.get(more[0]) : 1e6,
+          _model: more.length ? more.map((a) => a.value).join(' - ') : null,
+          _name: more.map((a) => a.name).filter(Boolean).join(' - ') || null,
+          _rank: more.length && extra.rank.has(more[0].value) ? extra.rank.get(more[0].value) : 1e6,
           price: pr,
           inStock: !/OutOfStock|SoldOut|Discontinued/i.test(String(offers.availability || ''))
         });
       }
     }
-    // الخيار الإضافي بيفرّق بين الخيارات (قيمتين أو أكتر) ← اسم كل خيار = قيمته، وبترتيب شي إن
-    if (new Set(out.skus.map((v) => v._more).filter(Boolean)).size > 1) {
-      out.skus.forEach((v) => { if (v._more) v.color = v._more; });
+    // الخيار التالت بيفرّق بين الخيارات (قيمتين أو أكتر) ← خيار مستقل (غير اللون والمقاس)، وبترتيب شي إن
+    if (new Set(out.skus.map((v) => v._model).filter(Boolean)).size > 1) {
+      out.skus.forEach((v) => { if (v._model) v.model = v._model; });
+      out.modelName = (out.skus.find((v) => v._name) || {})._name || '';
       out.skus.sort((a, b) => a._rank - b._rank);
-      out.extraOptions = true;
     }
-    out.skus.forEach((v) => { delete v._more; delete v._rank; });
+    out.skus.forEach((v) => { delete v._model; delete v._name; delete v._rank; });
     return out;
   }
 
@@ -508,7 +509,6 @@
     let colors = uniqStrings(cand.colors);
     let sizes = uniqStrings(cand.sizes);
     if (!colors.length && ld.colors) colors = uniqStrings(ld.colors);
-    if (ld.extraOptions) colors = uniqStrings(ld.skus.map((v) => v.color).filter(Boolean));   // الخيارات الإضافية هي الألوان/الخيارات
     if (!sizes.length && ld.sizes) sizes = uniqStrings(ld.sizes);
     const skuOut = variantsFromSkus(cand.skus, colors, sizes);
 
@@ -534,6 +534,8 @@
       soldOut: skuOut.soldOut,
       inStock: skuOut.inStock,
       skus: (ld.skus || []).length > 0 ? ld.skus : [],
+      models: uniqStrings((ld.skus || []).map((v) => v.model).filter(Boolean)),   // الخيار التالت (نوع الموديلات)
+      modelName: ld.modelName || '',
       groupColor: ld.groupColor || '',
       categories: categoryPath(html, blobs, title, url),
       confidence,
@@ -816,5 +818,5 @@
     return { url: u.origin + u.pathname + (u.search ? '?' + u.searchParams.toString() : ''), source: sourceOf(u.href) };
   }
 
-  return { fromHtml, fromText, fromShare, cleanUrl, route, sourceOf, tidyTitle, tidyImage, storeDesc, categoryPath, version: '1.10.0' };
+  return { fromHtml, fromText, fromShare, cleanUrl, route, sourceOf, tidyTitle, tidyImage, storeDesc, categoryPath, version: '1.11.0' };
 }));

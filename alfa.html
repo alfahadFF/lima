@@ -101,6 +101,7 @@
         <div class="field"><label for="f-colors">الألوان (افصل بفاصلة)</label><input class="in" id="f-colors"></div>
         <div class="field"><label for="f-sizes">المقاسات (افصل بفاصلة)</label><input class="in" id="f-sizes"></div>
       </div>
+      <div class="field"><label for="f-models" id="f-models-l">نوع الموديلات (افصل بفاصلة)</label><input class="in" id="f-models" placeholder="مثال: #1، #2، #3"></div>
       <button class="btn sm ghost" id="gen" type="button">توليد الخيارات</button>
       <div id="vlist" style="margin:12px 0 18px"></div>
       <div class="acts">
@@ -369,27 +370,31 @@ $('#f-price').addEventListener('input', () => {
 });
 
 let fieldsDirty = false;
-['f-colors', 'f-sizes'].forEach(id => $('#' + id).addEventListener('input', () => { fieldsDirty = true; }));
+['f-colors', 'f-sizes', 'f-models'].forEach(id => $('#' + id).addEventListener('input', () => { fieldsDirty = true; }));
+// الخيار التالت: اسمه من شي إن (عادةً «نوع الموديلات») — بينحفظ مع المقاس (joinSize بـ app.js)
+let modelName = OPT3_NAME;
+function setModelName(n) { modelName = n || OPT3_NAME; $('#f-models-l').textContent = modelName + ' (افصل بفاصلة)'; }
 
 function resetForm() {
   editing = null; variants = []; fieldsDirty = false;
   // نمرّ على العناصر الموجودة فقط — أي حقل محذوف لا يوقف الدالة
-  ['f-title', 'f-url', 'f-jod', 'f-price', 'f-desc', 'f-images', 'f-colors', 'f-sizes', 'imp-html', 'one']
+  ['f-title', 'f-url', 'f-jod', 'f-price', 'f-desc', 'f-images', 'f-colors', 'f-sizes', 'f-models', 'imp-html', 'one']
     .forEach(id => { const el = $('#' + id); if (el) el.value = ''; });
-  $('#f-margin').value = MARKUP.toFixed(2); setAutoCat(null); $('#f-cat').value = '';
+  $('#f-margin').value = MARKUP.toFixed(2); setAutoCat(null); $('#f-cat').value = ''; setModelName(OPT3_NAME);
   $('#ftitle').textContent = 'منتج جديد'; $('#tabform').textContent = 'منتج جديد'; $('#del').hidden = true;
   renderVariants(); calcFinal();
 }
 function genVariants() {
-  const cs = split($('#f-colors').value), ss = split($('#f-sizes').value);
-  const C = cs.length ? cs : [null], S = ss.length ? ss : [null];
-  const old = new Map(variants.map(v => [(v.color || '') + '|' + (v.size || ''), v]));
+  const cs = split($('#f-colors').value), ss = split($('#f-sizes').value), ms = split($('#f-models').value);
+  const C = cs.length ? cs : [null], S = ss.length ? ss : [null], M = ms.length ? ms : [null];
+  const key = (c, s, m) => (c || '') + '|' + (s || '') + '|' + (m || '');
+  const old = new Map(variants.map(v => [key(v.color, v.size, v.model), v]));
   variants = [];
-  C.forEach(c => S.forEach(s => {
-    const o = old.get((c || '') + '|' + (s || ''));
-    variants.push({ color: c, size: s, in_stock: o ? o.in_stock : true, price_override: o ? o.price_override : null,
+  C.forEach(c => S.forEach(s => M.forEach(m => {
+    const o = old.get(key(c, s, m));
+    variants.push({ color: c, size: s, model: m, in_stock: o ? o.in_stock : true, price_override: o ? o.price_override : null,
       src: o ? o.src : undefined, manual: o ? !!o.manual : false });
-  }));
+  })));
   fieldsDirty = false;
   optionPrices();
   renderVariants();
@@ -409,10 +414,10 @@ function optionPrices() {
 }));
 function renderVariants() {
   $('#vlist').innerHTML = variants.length ? variants.map((v, i) => `<div class="vrow">
-    <span>${esc(v.color || 'بدون لون')} / ${esc(v.size || 'بدون مقاس')}</span>
+    <span>${[v.color || 'بدون لون', v.size || 'بدون مقاس', v.model].filter(Boolean).map(x => '<bdi>' + esc(x) + '</bdi>').join(' / ')}</span>
     <input class="in" type="number" step="0.01" min="0" placeholder="سعر خاص" value="${v.price_override ?? ''}" data-vp="${i}" aria-label="سعر خاص">
     <label class="chk"><input type="checkbox" data-vs="${i}" ${v.in_stock ? 'checked' : ''}> متوفر</label></div>`).join('')
-    : '<p class="muted">اكتب الألوان والمقاسات ثم اضغط توليد الخيارات. إذا تركتهما فارغين يُنشأ خيار واحد.</p>';
+    : '<p class="muted">اكتب الألوان والمقاسات (ونوع الموديلات إذا في) ثم اضغط توليد الخيارات. إذا تركتها فارغة يُنشأ خيار واحد.</p>';
 }
 $('#gen').addEventListener('click', genVariants);
 $('#vlist').addEventListener('change', e => {
@@ -453,10 +458,11 @@ function applyImport(j) {
   setAutoCat(j.categories);
   $('#f-colors').value = (j.colors || []).join('، ');
   $('#f-sizes').value = (j.sizes || []).join('، ');
+  $('#f-models').value = (j.models || []).join('، '); setModelName(j.modelName);
   variants = [];
   if ((j.skus || []).length) {
-    // كل خيار كما في شي إن: سعره ومخزونه (نقشات منفصلة، مقاسات، أو خيارات مثل «لون العدسات»)
-    variants = j.skus.map(v => ({ color: v.color || null, size: v.size || null, in_stock: v.inStock !== false,
+    // كل خيار كما في شي إن: سعره ومخزونه (نقشات منفصلة، مقاسات، نوع الموديلات، أو خيارات مثل «لون العدسات»)
+    variants = j.skus.map(v => ({ color: v.color || null, size: v.size || null, model: v.model || null, in_stock: v.inStock !== false,
       price_override: null, src: toUsd(v.price), manual: false }));
     fieldsDirty = false;
     optionPrices();
@@ -469,6 +475,7 @@ function applyImport(j) {
   const bits = [j.title ? 'اسم ✓' : 'اسم ✗', j.price != null ? 'سعر ✓' : 'سعر ✗', (j.images || []).length + ' صورة'];
   bits.push((j.sizes || []).length + ' مقاس');
   bits.push((j.colors || []).length + ' لون');
+  if ((j.models || []).length) bits.push(j.models.length + ' ' + modelName);
   $('#one-msg').textContent = 'تمت التعبئة — ' + bits.join(' · ') + (cur && cur !== 'USD' && cur !== 'JOD' ? ' · السعر بـ' + cur : '');
   toast('تمت التعبئة ✓');
   $('#f-title').scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -499,9 +506,10 @@ function previewImport(j) {
     <div class="muted">السعر: <bdi>${j.price != null ? esc(j.price) + ' ' + esc(j.currency || '') : '—'}</bdi></div>
     <div class="muted">المقاسات: ${(j.sizes || []).length ? esc(j.sizes.join('، ')) : '<span style="color:var(--bad)">✗</span>'}</div>
     <div class="muted">الألوان: ${(j.colors || []).length ? esc(j.colors.join('، ')) : '<span style="color:var(--bad)">✗</span>'}</div>
+    ${(j.models || []).length ? `<div class="muted">${esc(j.modelName || OPT3_NAME)}: ${j.models.map(x => '<bdi>' + esc(x) + '</bdi>').join('، ')}</div>` : ''}
     ${(j.soldOut || []).length ? `<div class="muted">نافد: ${esc(j.soldOut.join('، '))}</div>` : ''}
     ${(j.skus || []).some(v => Math.abs(v.price - j.price) > 0.005) ? `<div class="muted">سعر كل خيار (شي إن): ${j.skus.slice(0, 24).map(v =>
-      esc([v.color, v.size].filter(Boolean).join(' / ') || '—') + ' <bdi>' + esc(v.price) + '</bdi>' + (v.inStock ? '' : ' (نافد)')).join('، ')}</div>` : ''}
+      ([v.color, v.size, v.model].filter(Boolean).map(x => '<bdi>' + esc(x) + '</bdi>').join(' / ') || '—') + ' <bdi>' + esc(v.price) + '</bdi>' + (v.inStock ? '' : ' (نافد)')).join('، ')}</div>` : ''}
     ${j.patterns && j.patterns.priced < j.patterns.total ? `<div class="muted" style="color:var(--bad)">${j.patterns.total - j.patterns.priced} نقشة ما وصلت صفحتها — ما انضافت</div>` : ''}
   </div>`;
 }
@@ -670,10 +678,13 @@ async function edit(id) {
   $('#f-margin').value = m0.toFixed(2); $('#f-cat').value = p.category_id || '';
   $('#f-desc').value = p.description || '';
   $('#f-images').value = p.product_images.sort((a, b) => a.sort_order - b.sort_order).map(i => i.url).join('\n');
-  variants = p.product_variants.map(v => ({ color: v.color, size: v.size, in_stock: v.in_stock, price_override: v.price_override,
+  const parts = p.product_variants.map(v => splitSize(v.size));   // الخيار التالت محفوظ مع المقاس
+  variants = p.product_variants.map((v, i) => ({ color: v.color, size: parts[i].size, model: parts[i].model, in_stock: v.in_stock, price_override: v.price_override,
     src: v.price_override != null ? r2(v.price_override - m0) : undefined, manual: false }));
   $('#f-colors').value = [...new Set(variants.map(v => v.color).filter(Boolean))].join('، ');
   $('#f-sizes').value = [...new Set(variants.map(v => v.size).filter(Boolean))].join('، ');
+  $('#f-models').value = [...new Set(variants.map(v => v.model).filter(Boolean))].join('، ');
+  setModelName((parts.find(x => x.model) || {}).modelName);
   renderVariants(); calcFinal();
   $('#ftitle').textContent = 'تعديل ' + p.code; $('#tabform').textContent = 'تعديل ' + p.code; $('#del').hidden = false;
   tab('form'); window.scrollTo(0, 0);
@@ -704,7 +715,7 @@ async function save(status) {
     r = await sb.from('product_variants').delete().eq('product_id', id); if (r.error) throw r.error;
     const imgs = $('#f-images').value.split('\n').map(x => x.trim()).filter(Boolean);
     if (imgs.length) { r = await sb.from('product_images').insert(imgs.map((url, i) => ({ product_id: id, url, sort_order: i }))); if (r.error) throw r.error; }
-    r = await sb.from('product_variants').insert(variants.map(v => ({ product_id: id, color: v.color, size: v.size, in_stock: v.in_stock, price_override: v.price_override })));
+    r = await sb.from('product_variants').insert(variants.map(v => ({ product_id: id, color: v.color, size: joinSize(v.size, v.model, modelName), in_stock: v.in_stock, price_override: v.price_override })));
     if (r.error) throw r.error;
     toast((status === 'published' ? 'تم الحفظ والنشر ✓' : 'تم الحفظ كمسودة ✓') + ' الكود: ' + data.code);
     await loadProducts(); resetForm(); tab('products'); loadCats();
@@ -725,7 +736,7 @@ async function fetchImport(url) {
 }
 function importVariants(j, base, add) {
   const over = x => x != null && Math.abs(x - base) > 0.005 ? r2(x + add) : null;
-  if ((j.skus || []).length) return j.skus.map(v => ({ color: v.color || null, size: v.size || null, in_stock: v.inStock !== false, price_override: over(v.price) }));
+  if ((j.skus || []).length) return j.skus.map(v => ({ color: v.color || null, size: joinSize(v.size || null, v.model, j.modelName), in_stock: v.inStock !== false, price_override: over(v.price) }));
   const C = (j.colors || []).length ? j.colors : [null], S = (j.sizes || []).length ? j.sizes : [null], out = new Set(j.soldOut || []);
   return C.flatMap(c => S.map(z => ({ color: c, size: z, in_stock: !(z && out.has(z)), price_override: null })));
 }

@@ -230,15 +230,16 @@ async function sheinOptions(page, data, extra, timeLeft) {
     for (const v of list) {
       // خيار باسم خاص داخل النقشة (مثل «لون العدسات») ← اسمه، وإلا اسم النقشة
       let color = v.color && v.color !== d.groupColor ? v.color : pattern;
-      const k = () => (color || '') + '|' + (v.size || '');
+      const model = v.model || null;   // الخيار التالت (نوع الموديلات)
+      const k = () => (color || '') + '|' + (v.size || '') + '|' + (model || '');
       if (owner.has(k()) && owner.get(k()) !== pattern && pattern) color = (color || '') + ' (' + pattern + ')';   // نفس الاسم في نقشتين
       if (owner.has(k())) continue;
       owner.set(k(), pattern);
-      skus.push({ color: color || null, size: v.size || null, price: v.price != null ? v.price : d.price, inStock: v.inStock !== false });
+      skus.push({ color: color || null, size: v.size || null, model, price: v.price != null ? v.price : d.price, inStock: v.inStock !== false });
       if (color && pimg && pats.length > 1) colorImages[color] = pimg;
     }
   }
-  return { skus, total: Math.max(1, pats.length), priced: pages.length, colorImages };
+  return { skus, total: Math.max(1, pats.length), priced: pages.length, colorImages, modelName: pages.map(x => x.d.modelName).find(Boolean) || '' };
 }
 
 // تصنيف ما وصل إلينا: صفحة منتج حقيقية / تحقق بشري / حجب صريح
@@ -353,6 +354,8 @@ exports.handler = async (event) => {
         data.skus = op.skus;
         data.colors = uniq(op.skus.map(v => v.color));
         data.sizes = uniq(op.skus.map(v => v.size));
+        data.models = uniq(op.skus.map(v => v.model));
+        data.modelName = data.models.length ? (op.modelName || data.modelName || '') : '';
         data.patterns = { total: op.total, priced: op.priced };
         if (new Set(Object.values(op.colorImages)).size > 1) data.colorImages = op.colorImages;
       }

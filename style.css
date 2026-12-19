@@ -91,8 +91,8 @@ textarea.in{min-height:96px;resize:vertical}
 /* بديل أي صورة ما تحملت: شعار واسم المتجر */
 .noimg-store{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:var(--blush-soft);color:var(--rose);font:700 1.05rem/1.3 var(--display);text-align:center}
 .noimg-store img{width:32%!important;max-width:88px;height:auto!important;aspect-ratio:1;border-radius:50%;object-fit:cover!important;box-shadow:0 0 0 1px var(--gold-soft)}
-.thumbs .noimg-store b,.line .noimg-store b,.prow .noimg-store b{display:none}
-.thumbs .noimg-store img,.line .noimg-store img,.prow .noimg-store img{width:62%!important}
+.thumbs .noimg-store b,.line .noimg-store b,.inv-item .noimg-store b,.prow .noimg-store b{display:none}
+.thumbs .noimg-store img,.line .noimg-store img,.inv-item .noimg-store img,.prow .noimg-store img{width:62%!important}
 .prow .noimg-store{width:56px;height:72px;border-radius:10px}
 .pdp h1,.h1{font:700 1.7rem/1.5 var(--display);margin:10px 0 4px}
 .pdp h1,.desc{overflow-wrap:break-word}
@@ -133,6 +133,27 @@ textarea.in{min-height:96px;resize:vertical}
 .field{display:grid;gap:6px;margin-bottom:14px}
 .field label{font-weight:600;font-size:.92rem}
 .linkbtn{background:none;border:0;padding:0;color:var(--bad);cursor:pointer;font-size:.9rem;text-decoration:underline}
+/* الفاتورة */
+.inv{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:4px 14px;margin:8px 0 14px}
+.inv-item{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;padding:14px 0;border-bottom:1px dashed var(--line)}
+.inv-item .ph{border-radius:12px}
+.inv-item h3{margin:0;font-size:.98rem;font-weight:600;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.inv-opts{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:6px;color:var(--muted);font-size:.86rem}
+.inv-opts .tag{font-size:.78rem;padding:1px 10px 1px 8px}
+.inv-calc{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:8px}
+.inv-calc b{color:var(--rose);font-size:1.02rem}
+.inv-acts{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px}
+.inv-acts .stepper button{height:36px}
+.inv-acts .stepper button:disabled{opacity:.35;cursor:not-allowed}
+.inv-rm{display:inline-flex;align-items:center;gap:5px;padding:7px 12px;border:1.5px solid var(--bad);border-radius:10px;background:transparent;color:var(--bad);font:600 .88rem/1 var(--body);cursor:pointer}
+.inv-sum{padding:12px 0 8px}
+.inv-sum>div{display:flex;justify-content:space-between;padding:3px 0;color:var(--muted)}
+.inv-sum b{color:var(--ink)}
+.inv-sum .inv-total{margin-top:6px;padding-top:10px;border-top:2px solid var(--ink);color:var(--ink);font-size:1.2rem;font-weight:700}
+/* مشاركة المنتج */
+.pid{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.share{display:inline-flex;align-items:center;gap:6px;padding:6px 13px;border:1.5px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);font:600 .9rem/1.2 var(--body);cursor:pointer}
+.share:hover{border-color:var(--ink)}
 
 /* admin */
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:18px;margin:12px 0}

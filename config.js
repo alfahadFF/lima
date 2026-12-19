@@ -11,8 +11,11 @@ window.CONFIG = {
   CART_NOTE: "السعر النهائي وتكلفة الشحن نؤكدها معك على واتساب."
 };
 
-// بناء رابط واتساب للسلة: كود المنتج + لون/مقاس + كمية + سعر (بالعملة اللي اختارها الزبون: ليرة أو دولار)
-window.buildWhatsAppLink = function (items, customer) {
+// بناء رابط واتساب للفاتورة: كود المنتج + لون/مقاس/نوع الموديلات + كمية + سعر (بالعملة اللي اختارها الزبون: ليرة أو دولار)
+// بلا اسم ولا مدينة — الزبون بيتواصل عالواتساب
+window.buildWhatsAppLink = function (items) {
+  // قيمة بتبلش برمز (مثل «#5») ← علامة اتجاه مخفية حتى ما تنقلب «5#» جنب الكلام العربي
+  const v = x => /^[^\p{L}\p{N}]/u.test(x) ? "\u200E" + x : x;
   const lines = ["طلب جديد:", ""];
   let total = 0;
   items.forEach((it, i) => {
@@ -20,14 +23,12 @@ window.buildWhatsAppLink = function (items, customer) {
     total += sub;
     lines.push(
       `${i + 1}) كود: ${it.code}` +
-      (it.color ? ` | اللون: ${it.color}` : "") +
-      (it.size ? ` | المقاس: ${it.size}` : "") +
+      (it.color ? ` | اللون: ${v(it.color)}` : "") +
+      (it.size ? ` | المقاس: ${v(it.size)}` : "") +
+      (it.model ? ` | ${it.modelName || "نوع الموديلات"}: ${v(it.model)}` : "") +
       ` | الكمية: ${it.qty} | ${showAmount(sub)}`
     );
   });
   lines.push("", `الإجمالي: ${showAmount(total)}`);
-  if (customer) {
-    lines.push("", `الاسم: ${customer.name}`, `المدينة: ${customer.city}`);
-  }
   return `https://wa.me/${CONFIG.WHATSAPP_NUMBER}?text=${encodeURIComponent(lines.join("\n"))}`;
 };

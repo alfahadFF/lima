@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>السلة</title>
+<title>الفاتورة</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Amiri:wght@400;700&display=swap" rel="stylesheet">
@@ -26,53 +26,50 @@
 <script>
 (async function () {
   renderHeader();
-  document.title = 'السلة | ' + CONFIG.STORE_NAME;
+  document.title = 'الفاتورة | ' + CONFIG.STORE_NAME;
   await FX.ready;
   const root = $('#cart');
-  const cust = { name: '', city: '' };
+  const TRASH = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>';
 
+  // الفاتورة: كل مادة بخياراتها وسعر القطعة × الكمية = المجموع، مع زيادة/نقصان وحذف، والإجمالي تحت
   function draw() {
     const items = Cart.get();
     if (!items.length) {
-      root.innerHTML = empty('السلة فارغة.') + '<p class="center"><a class="btn" href="index.html">تصفح المنتجات</a></p>';
+      root.innerHTML = `<h1 class="h1">الفاتورة</h1>` + empty('الفاتورة فارغة.') + '<p class="center"><a class="btn" href="index.html">تصفح المنتجات</a></p>';
       return;
     }
-    root.innerHTML = `<h1 class="h1">السلة</h1>` + items.map((it, i) => `
-      <div class="line">
-        <a class="ph" href="product.html?c=${encodeURIComponent(it.code)}">${img(it.image, it.title)}</a>
-        <div>
-          <h3>${esc(it.title)}</h3>
-          <div class="muted"><span class="tag">${esc(it.code)}</span> ${esc([it.color, it.size].filter(Boolean).join(' / '))}</div>
-          <div class="row">
-            <div class="stepper"><button data-i="${i}" data-d="1" aria-label="زيادة">+</button><span>${it.qty}</span><button data-i="${i}" data-d="-1" aria-label="نقصان">−</button></div>
-            <b><bdi>${showAmount(lineTotal(it.price, it.qty))}</bdi></b>
+    const pieces = items.reduce((n, it) => n + it.qty, 0);
+    root.innerHTML = `<h1 class="h1">الفاتورة</h1>
+      <div class="inv">` + items.map((it, i) => `
+        <div class="inv-item">
+          <a class="ph" href="product.html?c=${encodeURIComponent(it.code)}">${img(it.image, it.title)}</a>
+          <div class="inv-body">
+            <h3><a href="product.html?c=${encodeURIComponent(it.code)}">${esc(it.title)}</a></h3>
+            <div class="inv-opts"><span class="tag">${esc(it.code)}</span>${optsOf(it).map(([k, v]) => `<span>${esc(k)}: <bdi>${esc(v)}</bdi></span>`).join('')}</div>
+            <div class="inv-calc"><span class="muted"><bdi>${showPrice(it.price)}</bdi> × ${it.qty}</span><b><bdi>${showAmount(lineTotal(it.price, it.qty))}</bdi></b></div>
+            <div class="inv-acts">
+              <div class="stepper"><button data-i="${i}" data-d="1" aria-label="زيادة">+</button><span>${it.qty}</span><button data-i="${i}" data-d="-1" aria-label="نقصان" ${it.qty <= 1 ? 'disabled' : ''}>−</button></div>
+              <button class="inv-rm" data-rm="${i}" aria-label="حذف ${esc(it.title)}">${TRASH}حذف</button>
+            </div>
           </div>
-          <button class="linkbtn" data-rm="${i}">حذف</button>
+        </div>`).join('') + `
+        <div class="inv-sum">
+          <div><span>عدد المواد</span><b>${items.length}</b></div>
+          <div><span>عدد القطع</span><b>${pieces}</b></div>
+          <div class="inv-total"><span>الإجمالي</span><bdi>${showAmount(cartTotal(items))}</bdi></div>
         </div>
-      </div>`).join('') + `
-      <div class="sum"><span>الإجمالي</span><bdi>${showAmount(cartTotal(items))}</bdi></div>
+      </div>
       ${CONFIG.CART_NOTE ? `<p class="muted">${esc(CONFIG.CART_NOTE)}</p>` : ''}
-      <div class="panel">
-        <div class="field"><label for="cn">الاسم</label><input class="in" id="cn" autocomplete="name" value="${esc(cust.name)}"></div>
-        <div class="field"><label for="cc">المدينة</label><input class="in" id="cc" autocomplete="address-level2" value="${esc(cust.city)}"></div>
-        <button class="btn wa block" id="send">إرسال الطلب عبر واتساب</button>
-        <p class="center"><button class="linkbtn" id="clear">تفريغ السلة</button></p>
-      </div>`;
+      <button class="btn wa block" id="send">إرسال الطلب عبر واتساب</button>
+      <p class="center"><button class="linkbtn" id="clear">تفريغ الفاتورة</button></p>`;
   }
 
-  root.addEventListener('input', e => {
-    if (e.target.id === 'cn') cust.name = e.target.value;
-    if (e.target.id === 'cc') cust.city = e.target.value;
-  });
   root.addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.d) { const i = +b.dataset.i; Cart.setQty(i, Cart.get()[i].qty + +b.dataset.d); draw(); }
-    else if (b.dataset.rm !== undefined) { Cart.setQty(+b.dataset.rm, 0); draw(); }
-    else if (b.id === 'clear') { if (confirm('تفريغ السلة؟')) { Cart.clear(); draw(); } }
-    else if (b.id === 'send') {
-      if (!cust.name.trim() || !cust.city.trim()) { toast('اكتب الاسم والمدينة أولاً'); return; }
-      location.href = buildWhatsAppLink(Cart.get(), { name: cust.name.trim(), city: cust.city.trim() });
-    }
+    const b = e.target.closest('button'); if (!b || b.disabled) return;
+    if (b.dataset.d) { const i = +b.dataset.i; Cart.setQty(i, Math.max(1, Cart.get()[i].qty + +b.dataset.d)); draw(); }
+    else if (b.dataset.rm !== undefined) { Cart.setQty(+b.dataset.rm, 0); draw(); toast('انحذفت من الفاتورة'); }
+    else if (b.id === 'clear') { if (confirm('تفريغ الفاتورة؟')) { Cart.clear(); draw(); } }
+    else if (b.id === 'send') location.href = buildWhatsAppLink(Cart.get());
   });
   window.addEventListener('currency', draw);
   draw();

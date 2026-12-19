@@ -309,22 +309,24 @@ console.log('\n[R] السعر الأصلي بدون عروض ولا تنزيلا
   ok('دينار بدون ملاحظة «حوّله للدولار»', !jt.notes.some(n => /حوّله/.test(n)), JSON.stringify(jt.notes));
 }
 
-console.log('\n[X] خيار إضافي غير المقاس (مثل «نوع الموديلات») — موجود بـ sku_list بس، مش بـ JSON-LD');
+console.log('\n[X] الخيار التالت (مثل «نوع الموديلات») — موجود بـ sku_list بس، مش بـ JSON-LD');
 {
   const html = fix('shein-extra-attr.html');
   const r = fromHtml(html, 'https://jo.shein.com/x-p-45249236.html');
   eq('7 خيارات (مش خيار واحد «مقاس واحد»)', r.skus.length, 7);
-  eq('كل خيار باسمه وبترتيب شي إن', r.skus.map(v => v.color), ['#1', '#2', '#3', '#5', '#6', 'حافة سنبلة القمح على شكل ماسة', 'حافة سنبلة القمح المستديرة المزدوجة']);
+  eq('الخيار التالت لكل خيار بترتيب شي إن', r.skus.map(v => v.model), ['#1', '#2', '#3', '#5', '#6', 'حافة سنبلة القمح على شكل ماسة', 'حافة سنبلة القمح المستديرة المزدوجة']);
+  eq('اسمه من شي إن', r.modelName, 'نوع الموديلات');
+  eq('قائمة نوع الموديلات', r.models, r.skus.map(v => v.model));
+  eq('اللون والمقاس متل ما هم (مش مخلوطين بالخيار التالت)', [...new Set(r.skus.map(v => (v.color || '') + '|' + v.size))], ['|مقاس واحد']);
   eq('كل خيار بسعره الأصلي (بدون عروض) ومخزونه', r.skus.map(v => [v.price, v.inStock]), [[1.8, true], [1.8, true], [1.8, true], [1.9, true], [2, false], [1.7, true], [1.9, true]]);
-  eq('المقاس متل ما هو', [...new Set(r.skus.map(v => v.size))], ['مقاس واحد']);
-  eq('الألوان/الخيارات = أسماء الخيارات', r.colors, r.skus.map(v => v.color));
   eq('السعر الأساسي والعملة', [r.price, r.currency], [1.8, 'JOD']);
-  // قيمة وحدة للخيار الإضافي (ما بتفرّق) ← بيضل اللون الأصلي
+  // قيمة وحدة للخيار التالت (ما بتفرّق) ← بلا خيار تالت
   const one = html.replace(/"attr_value_name": "(#\d|حافة[^"]*)"/g, '"attr_value_name": "#1"').replace(/"attr_value_name":"(#\d|حافة[^"]*)"/g, '"attr_value_name":"#1"');
   const r1 = fromHtml(one, 'https://jo.shein.com/x-p-45249236.html');
-  eq('قيمة وحدة ← بلا تغيير (اللون/المقاس من JSON-LD)', [...new Set(r1.skus.map(v => [v.color, v.size].join('|')))], ['|مقاس واحد']);
+  eq('قيمة وحدة ← بلا خيار تالت', [r1.models, r1.skus.some(v => v.model)], [[], false]);
   // نظارات «لون العدسات» (اللون بـ JSON-LD) ← ما تغيّرت
-  eq('خيارات JSON-LD الملونة ما تأثرت', fromHtml(fix('shein-retail.html'), '').skus.map(v => v.color), ['قطعتين', 'أوراق الشاي', 'إطار فضي', 'بدون خصم']);
+  const g = fromHtml(fix('shein-retail.html'), '');
+  eq('خيارات JSON-LD الملونة ما تأثرت', [g.skus.map(v => v.color), g.models], [['قطعتين', 'أوراق الشاي', 'إطار فضي', 'بدون خصم'], []]);
 }
 
 console.log('\n' + (fail ? '❌ فشل ' + fail + ' / نجح ' + pass : '✅ كل الاختبارات ناجحة (' + pass + ')'));

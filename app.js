@@ -1,4 +1,4 @@
-// app.js - مشترك: اتصال Supabase، السلة، أدوات صغيرة
+// app.js - مشترك: اتصال Supabase، الفاتورة (السلة)، أدوات صغيرة
 const sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -39,7 +39,7 @@ const sypOf = usd => { const v = Math.ceil(Number(usd) * FX.rate / SYP_STEP - 1e
 const fmtSyp = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 0 }) + ' ل.س';
 // سعر للزبون بالعملة المختارة (السعر المحفوظ بالدولار)
 const showPrice = usd => FX.cur === 'SYP' ? fmtSyp(sypOf(usd)) : money(usd);
-// مبلغ سطر بالسلة: بالليرة = سعر القطعة المقرّب × الكمية (حتى يطابق سعر صفحة المنتج)
+// مبلغ سطر بالفاتورة: بالليرة = سعر القطعة المقرّب × الكمية (حتى يطابق سعر صفحة المنتج)
 const lineTotal = (usd, qty) => FX.cur === 'SYP' ? sypOf(usd) * qty : Math.round(usd * qty * 100) / 100;
 const showAmount = n => FX.cur === 'SYP' ? fmtSyp(n) : money(n);
 const cartTotal = items => items.reduce((s, it) => s + lineTotal(it.price, it.qty), 0);
@@ -72,7 +72,20 @@ function storeDesc(d) {
   return s.replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+([،.!؟])/g, '$1').trim();
 }
 
-// السلة (localStorage مع احتياط بالذاكرة إذا كان التخزين ممنوعاً)
+/* ---------- الخيار التالت (مثل «نوع الموديلات» من شي إن) ----------
+   ما في عمود إله بقاعدة البيانات ← محفوظ مع المقاس بنفس الخانة: «المقاس‖القيمة» (أو «المقاس‖القيمة‖اسم الخيار» إذا اسمه غير «نوع الموديلات»).
+   المنتجات القديمة (بلا ‖) متل ما هي. */
+const OPT3 = '\u2016', OPT3_NAME = 'نوع الموديلات';
+const splitSize = raw => {
+  const [size, model, name] = String(raw ?? '').split(OPT3);
+  return { size: size || null, model: model || null, modelName: model ? (name || OPT3_NAME) : null };
+};
+const joinSize = (size, model, name) => !model ? (size || null)
+  : (size || '') + OPT3 + model + (name && name !== OPT3_NAME ? OPT3 + name : '');
+// خيارات قطعة بالفاتورة: [«اللون»، قيمته]، [«المقاس»، …]، [«نوع الموديلات»، …]
+const optsOf = it => [['اللون', it.color], ['المقاس', it.size], [it.modelName || OPT3_NAME, it.model]].filter(x => x[1]);
+
+// الفاتورة = السلة (localStorage مع احتياط بالذاكرة إذا كان التخزين ممنوعاً)
 let memCart = [];
 const Cart = {
   get() { try { return JSON.parse(localStorage.getItem('sl_cart') || '[]'); } catch (e) { return memCart; } },
@@ -88,7 +101,7 @@ function renderHeader() {
   const h = $('#hdr'); if (!h) return;
   h.innerHTML = `<div class="wrap bar"><a class="brand" href="index.html"><img class="logo" src="icons/logo-mark.png" alt="" width="40" height="40"><span>${esc(CONFIG.STORE_NAME)}</span></a>
     <div class="hbtns">${curToggle()}<button class="cartlink icon" id="install" hidden aria-label="تثبيت التطبيق" title="تثبيت التطبيق"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg></button>
-    <a class="cartlink" href="cart.html">السلة <span class="badge" id="badge" hidden></span></a></div></div>`;
+    <a class="cartlink" href="cart.html">الفاتورة <span class="badge" id="badge" hidden></span></a></div></div>`;
   renderBadge(); renderInstall();
 }
 

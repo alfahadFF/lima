@@ -40,16 +40,21 @@
   const imgs = (p.product_images || []).slice().sort((a, b) => a.sort_order - b.sort_order).map(i => imgTag(i.url))
     .filter(x => !isJunkImg(x.u));   // خلفية شي إن الرمادية (تحميل) ليست صورة منتج
   const colorImg = c => c ? imgs.findIndex(x => x.colors.includes(c)) : -1;   // صورة اللون (مثل شي إن)
-  const V = p.product_variants || [];
+  // الخيار التالت (نوع الموديلات) محفوظ مع المقاس ← منفصله
+  const V = (p.product_variants || []).map(v => Object.assign({}, v, splitSize(v.size)));
   const uniq = a => [...new Set(a)];
   const colors = uniq(V.map(v => v.color).filter(Boolean));
   const sizes = uniq(V.map(v => v.size).filter(Boolean));
-  const sel = { color: colors.length === 1 ? colors[0] : null, size: sizes.length === 1 ? sizes[0] : null };
+  const models = uniq(V.map(v => v.model).filter(Boolean));
+  const modelName = (V.find(v => v.model) || {}).modelName || OPT3_NAME;
+  const KINDS = ['color', 'size', 'model'];
+  const one = list => list.length === 1 ? list[0] : null;
+  const sel = { color: one(colors), size: one(sizes), model: one(models) };
   let qty = 1, shown = 0;
 
-  const current = () => V.find(v => (v.color || null) === sel.color && (v.size || null) === sel.size);
+  const current = () => V.find(v => KINDS.every(k => (v[k] || null) === sel[k]));
   const avail = (kind, val) => V.some(v => v.in_stock && v[kind] === val &&
-    (kind === 'color' ? (!sel.size || v.size === sel.size) : (!sel.color || v.color === sel.color)));
+    KINDS.every(k => k === kind || !sel[k] || v[k] === sel[k]));
 
   function group(title, kind, list) {
     if (!list.length) return '';
@@ -61,7 +66,8 @@
     const v = current();
     const ready = !!(v && v.in_stock);
     const price = v ? (v.price_override ?? p.final_price) : p.final_price;
-    const needs = (colors.length && !sel.color) ? 'اختر اللون' : (sizes.length && !sel.size) ? 'اختر المقاس' : '';
+    const needs = (colors.length && !sel.color) ? 'اختر اللون' : (sizes.length && !sel.size) ? 'اختر المقاس'
+      : (models.length && !sel.model) ? 'اختر ' + modelName : '';
     const msg = needs || (!ready ? 'هذا الخيار غير متوفر حالياً' : '');
     root.innerHTML = `
       <div class="gallery">
@@ -69,24 +75,27 @@
         ${imgs.length > 1 ? `<div class="thumbs">${imgs.map((x, i) => `<button data-img="${i}" aria-pressed="${i === shown}" aria-label="${esc(x.colors[0] || 'صورة ' + (i + 1))}">${img(x.u)}</button>`).join('')}</div>` : ''}
       </div>
       <div class="info">
-        <span class="tag">${esc(p.code)}</span>
+        <div class="pid"><span class="tag">${esc(p.code)}</span>
+          <button class="share" type="button" data-share aria-label="مشاركة المنتج"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>مشاركة</button></div>
         <h1>${esc(p.title)}</h1>
         <p class="price"><bdi>${showPrice(price)}</bdi></p>
         ${group('اللون', 'color', colors)}
         ${group('المقاس', 'size', sizes)}
+        ${group(modelName, 'model', models)}
         <p class="hint" role="status">${esc(msg)}</p>
         ${storeDesc(p.description) ? `<p class="desc">${esc(storeDesc(p.description))}</p>` : ''}
       </div>
       <div class="dock"><div class="wrap dockin">
         <div class="stepper"><button data-q="1" aria-label="زيادة">+</button><span>${qty}</span><button data-q="-1" aria-label="نقصان">−</button></div>
-        <button class="btn ghost" data-add ${ready ? '' : 'disabled'}>أضف للسلة</button>
+        <button class="btn ghost" data-add ${ready ? '' : 'disabled'}>أضف للفاتورة</button>
         <button class="btn wa" data-wa ${ready ? '' : 'disabled'}>اطلب عبر واتساب</button>
       </div></div>`;
   }
 
   const item = () => {
     const v = current();
-    return { variant_id: v.id, product_id: p.id, code: p.code, title: p.title, color: v.color, size: v.size, qty,
+    return { variant_id: v.id, product_id: p.id, code: p.code, title: p.title, color: v.color, size: v.size,
+      model: v.model || null, modelName: v.model ? modelName : null, qty,
       price: v.price_override ?? p.final_price, image: (imgs[colorImg(sel.color)] || imgs[0] || {}).u || '' };
   };
 
@@ -107,11 +116,23 @@
       }
     }
     else if (t.dataset.size !== undefined) { sel.size = sel.size === t.dataset.size ? null : t.dataset.size; draw(); }
+    else if (t.dataset.model !== undefined) { sel.model = sel.model === t.dataset.model ? null : t.dataset.model; draw(); }
+    else if (t.dataset.share !== undefined) share();
     else if (t.dataset.img !== undefined) { shown = +t.dataset.img; draw(); }
     else if (t.dataset.q) { qty = Math.min(20, Math.max(1, qty + +t.dataset.q)); draw(); }
-    else if (t.dataset.add !== undefined) { Cart.add(item()); toast('أُضيف إلى السلة'); }
+    else if (t.dataset.add !== undefined) { Cart.add(item()); toast('أُضيف إلى الفاتورة ✓'); }
     else if (t.dataset.wa !== undefined) { location.href = buildWhatsAppLink([item()]); }
   });
+  // مشاركة المنتج: قائمة المشاركة بالجوال (واتساب، تلغرام…)، وإذا ما في ← نسخ الرابط
+  async function share() {
+    const url = location.origin + location.pathname + '?c=' + encodeURIComponent(p.code);
+    if (navigator.share) {
+      try { await navigator.share({ title: p.title, text: p.title, url }); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }   // الزبون سكّر القائمة
+    }
+    try { await navigator.clipboard.writeText(url); toast('تم نسخ رابط المنتج ✓'); }
+    catch (e) { window.prompt('انسخ رابط المنتج:', url); }
+  }
   window.addEventListener('currency', draw);
   draw();
 })();
