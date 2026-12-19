@@ -10,8 +10,21 @@ async function one(id, site, ua, cur) {
     return { id, site, ua, cur, st: r.status, risk: /risk\/challenge/.test(r.url), size: s.length, retail: pick(s, 'retailPrice'), sale: pick(s, 'salePrice'), ms: Date.now() - t0 };
   } catch (e) { return { id, site, ua, cur, err: String(e).slice(0, 80) }; }
 }
+async function skus(id) {
+  try {
+    const r = await fetch('https://jo.shein.com/x-p-' + id + '.html', { headers: { 'User-Agent': UAS.tw, 'Accept-Language': 'ar', Cookie: 'currency=JOD' }, redirect: 'follow' });
+    const s = await r.text();
+    const all = k => [...new Set([...s.matchAll(new RegExp('"' + k + '"\\s*:\\s*\\{[^{}]*?"amount"\\s*:\\s*"([\\d.]+)"', 'g'))].map(m => m[1]))].slice(0, 40);
+    return { id, st: r.status, retail: all('retailPrice'), sale: all('salePrice') };
+  } catch (e) { return { id, err: String(e).slice(0, 80) }; }
+}
 exports.handler = async (event) => {
   const q = event.queryStringParameters || {};
+  if (q.mode === 'skus') {
+    const ids = (q.ids || '').split(',').filter(Boolean).slice(0, 16);
+    const out = await Promise.all(ids.map(skus));
+    return { statusCode: 200, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }, body: JSON.stringify({ at: new Date().toISOString(), out }) };
+  }
   const ids = (q.ids || '488916555,20832643').split(',').slice(0, 4);
   const jobs = [];
   for (const id of ids) {
