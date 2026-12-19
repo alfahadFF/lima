@@ -148,6 +148,24 @@ async function sheinById(id, extra, timeLeft) {
   return other ? Object.assign(other, { jo: false }) : null;
 }
 
+// حماية من «الأسعار المضروبة»: لما شي إن يشك إن السيرفر بوت (جلب كتير ورا بعض) بيعطيه أسعار مضروبة ×2–4 بدل الحقيقية
+// (صار بـ 12-19: نفس الصندل 3.80 د.أ ← 10.56). أسعار شي إن الأردن الحقيقية بالدينار دايمًا مضاعفات 0.1 (1.20، 3.80، 4.70…)
+// والمضروبة لا (4.46، 10.56…) ← منفحص كل أسعار المنتج + منتج مرجعي (قلادة 20832643) بنفس اللحظة.
+// أي سعر مش مضاعف 0.1 ← ما منعطي ولا سعر (badPrice) بدل ما ينحفظ سعر غلط.
+const CANARY = '20832643';
+const tenth = x => x != null && isFinite(x) && Math.abs(x * 10 - Math.round(x * 10)) < 1e-6;
+async function canaryOk(extra, timeLeft) {
+  try {
+    if (timeLeft() < 2500) return null;
+    const p = await fetchPage(JO + '/x-p-' + CANARY + '.html', UA_PREVIEW, Math.min(5000, timeLeft() - 500), extra);
+    if (p.status >= 400 || classify(p.html, p.finalUrl) !== 'ok') return null;   // المرجع مش متاح ← ما منحكم فيه
+    const d = fromHtml(p.html, p.finalUrl);
+    if (!d.ok || d.price == null || String(d.currency || '').toUpperCase() !== 'JOD') return null;
+    return tenth(d.price);
+  } catch (e) { return null; }
+}
+const BAD_PRICE = 'شي إن عم يعطي أسعار غلط هلق (من كترة الجلب ورا بعض) — استنى شوي وجرّب مرة تانية، أو اكتب السعر بالدينار من التطبيق';
+
 // نقشات/ألوان شي إن: كل نقشة منتج مستقل (goods_id) بسعره — قائمتها في mainSaleAttribute.info بصفحة المنتج.
 // نأخذ القائمة التي تحتوي المنتج الحالي فقط (الصفحة فيها قوائم أخرى لمنتجات مقترحة).
 function sheinPatterns(html, curId) {
@@ -323,6 +341,10 @@ exports.handler = async (event) => {
       data.notJo = true;
     }
 
+    // المنتج المرجعي بالتوازي مع جلب النقشات (للتأكد إن الأسعار مش مضروبة)
+    const isJod = src === 'shein' && data.ok && jo === true && data.price != null && String(data.currency || '').toUpperCase() === 'JOD';
+    const canaryP = isJod ? canaryOk(extra, timeLeft) : null;
+
     // شي إن: كل خيار/نقشة بسعره ومخزونه
     if (src === 'shein' && data.ok && data.price != null && (data.skus || []).length) {
       const op = await sheinOptions(page, data, extra, () => BUDGET_MS - (Date.now() - t0)).catch(() => null);
@@ -333,6 +355,19 @@ exports.handler = async (event) => {
         data.sizes = uniq(op.skus.map(v => v.size));
         data.patterns = { total: op.total, priced: op.priced };
         if (new Set(Object.values(op.colorImages)).size > 1) data.colorImages = op.colorImages;
+      }
+    }
+
+    // أسعار مضروبة؟ ← بلا أسعار (الأدمن بيعيد المحاولة أو بيكتب السعر) بدل سعر غلط
+    if (isJod && data.price != null) {
+      let timer;
+      const can = await Promise.race([canaryP, new Promise(r => { timer = setTimeout(() => r(null), Math.max(0, timeLeft() - 200)); })]);
+      clearTimeout(timer);
+      const all = [data.price, ...(data.skus || []).map(v => v.price)].filter(x => x != null);
+      if (!all.every(tenth) || can === false) {
+        data.price = null;
+        data.skus = (data.skus || []).map(v => Object.assign({}, v, { price: null }));
+        data.badPrice = true;
       }
     }
 
@@ -350,7 +385,7 @@ exports.handler = async (event) => {
     if (!data.colors.length && !data.sizes.length) missing.push('الخيارات');
     if (missing.length) {
       data.partial = true;
-      data.error = data.notJo ? 'ما لقينا المنتج بشي إن الأردن — اكتب السعر يدويًا أو جرّب مرة تانية'
+      data.error = data.badPrice ? BAD_PRICE : data.notJo ? 'ما لقينا المنتج بشي إن الأردن — اكتب السعر يدويًا أو جرّب مرة تانية'
         : 'استخراج جزئي — ناقص: ' + missing.join('، ');
       data.hint = HINTS.partial;
     }

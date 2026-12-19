@@ -549,11 +549,19 @@ async function oneGo() {
     try {
       const { data: { session } } = await sb.auth.getSession();
       if (!session) throw new Error('سجّل الدخول أولاً');
-      const r = await fetch('/.netlify/functions/import-product?url=' + encodeURIComponent(link.url), { headers: { Authorization: 'Bearer ' + session.access_token } });
-      const j = await r.json().catch(() => ({}));
+      const get = () => fetch('/.netlify/functions/import-product?url=' + encodeURIComponent(link.url), { headers: { Authorization: 'Bearer ' + session.access_token } })
+        .then(r => r.json()).catch(() => ({}));
+      let j = await get();
+      // شي إن عطى أسعار مضروبة (من كترة الجلب) ← محاولة تانية بعد شوي، وإذا لسا ← بلا سعر مع رسالة (ما منحط سعر غلط)
+      if (j.ok && j.badPrice) {
+        msg.textContent = 'أسعار شي إن مش مظبوطة هلق — منجرب مرة تانية…';
+        await new Promise(res => setTimeout(res, 4000));
+        const j2 = await get();
+        if (j2.ok) j = j2;
+      }
       if (j.ok) {
         previewImport(j); applyImport(j);
-        msg.textContent = j.partial ? (j.notJo ? j.error : 'جلب جزئي — أكمل الناقص يدويًا.') : 'تم الجلب ✓';
+        msg.textContent = j.partial ? ((j.notJo || j.badPrice) ? j.error : 'جلب جزئي — أكمل الناقص يدويًا.') : 'تم الجلب ✓';
         return;
       }
       // فشل → نطلب خطوة واحدة فقط: انسخ نص الصفحة
@@ -725,7 +733,9 @@ function importVariants(j, base, add) {
 async function refreshOne(p) {
   const partial = x => x.patterns && x.patterns.priced < x.patterns.total;
   let j = await fetchImport(p.source_url);
-  if (!j.ok || partial(j) || j.notJo) j = await fetchImport(p.source_url);   // محاولة ثانية
+  if (!j.ok || partial(j) || j.notJo || j.badPrice) j = await fetchImport(p.source_url);   // محاولة ثانية
+  // أسعار مضروبة من شي إن (من كترة الجلب) ← ما منلمس المنتج، ومنوقف التحديث كله (كل اللي بعده رح يجي غلط)
+  if (j.ok && j.badPrice) throw Object.assign(new Error('شي إن عم يعطي أسعار غلط هلق'), { stop: true });
   if (j.ok && j.notJo) throw new Error('مش موجود بشي إن الأردن');
   if (!j.ok || j.price == null) throw new Error('ما انجلب');
   if (partial(j)) throw new Error('نقشات ناقصة');
@@ -749,18 +759,32 @@ async function refreshOne(p) {
 }
 $('#refresh').addEventListener('click', async () => {
   if (editing) return toast('أنهِ تعديل المنتج الحالي أولاً');
-  const list = products.filter(p => /^https?:\/\//i.test(p.source_url || '') && Extract.sourceOf(p.source_url) === 'shein');
+  let list = products.filter(p => /^https?:\/\//i.test(p.source_url || '') && Extract.sourceOf(p.source_url) === 'shein');
   if (!list.length) return toast('ما في منتجات من شي إن');
-  if (!confirm('تحديث ' + list.length + ' منتج من شي إن؟\nصورة كل لون، الأسعار (سعر شي إن + ' + MARKUP.toFixed(2) + '$)، المخزون والفئات.\nالكود والاسم والوصف والحالة ما بيتغيروا.')) return;
+  // التحديث الماضي وقف بالنص (أسعار شي إن غلط) ← تكملة الباقي
+  const LEFT = 'lima_refresh_left';
+  let left = []; try { left = JSON.parse(localStorage.getItem(LEFT) || '[]') || []; } catch (e) {}
+  const rest = list.filter(p => left.includes(p.id));
+  if (rest.length && confirm('التحديث الماضي وقف قبل ما يخلص.\nكمّل الـ ' + rest.length + ' منتج الباقيين؟\n(إلغاء = تحديث الكل من الأول)')) list = rest;
+  else if (!confirm('تحديث ' + list.length + ' منتج من شي إن؟\nصورة كل لون، الأسعار (سعر شي إن + ' + MARKUP.toFixed(2) + '$)، المخزون والفئات.\nالكود والاسم والوصف والحالة ما بيتغيروا.')) return;
   const btn = $('#refresh'), msg = $('#refresh-msg'), bad = [];
+  let stop = null, done = 0;
   btn.disabled = true;
   for (const [i, p] of list.entries()) {
     msg.textContent = 'جاري التحديث ' + (i + 1) + '/' + list.length + ': ' + p.code + '…';
-    try { await refreshOne(p); } catch (e) { bad.push(p.code + ' (' + (e.message || 'فشل') + ')'); }
+    try { await refreshOne(p); done++; }
+    catch (e) {
+      if (e.stop) { stop = p; localStorage.setItem(LEFT, JSON.stringify(list.slice(i).map(x => x.id))); break; }
+      bad.push(p.code + ' (' + (e.message || 'فشل') + ')');
+    }
   }
+  if (!stop) localStorage.removeItem(LEFT);
   btn.disabled = false;
   await loadCats(); await loadProducts();
-  msg.textContent = 'تم تحديث ' + (list.length - bad.length) + ' من ' + list.length + (bad.length ? ' — ما تحدّث: ' + bad.join('، ') : ' ✓');
+  msg.textContent = stop
+    ? 'تم تحديث ' + done + ' — ووقفنا عند ' + stop.code + ': شي إن عم يعطي أسعار غلط هلق (من كترة الجلب). المنتجات الباقية ما انلمست — استنى شوي واضغط الزر مرة تانية بيكمّل من هون.'
+      + (bad.length ? ' ما تحدّث: ' + bad.join('، ') : '')
+    : 'تم تحديث ' + (list.length - bad.length) + ' من ' + list.length + (bad.length ? ' — ما تحدّث: ' + bad.join('، ') : ' ✓');
   toast(msg.textContent);
 });
 $('#cancel').addEventListener('click', () => { resetForm(); tab('products'); });

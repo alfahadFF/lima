@@ -272,6 +272,50 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
     eq('…والوصف فاضي (مش «من الأحذية…»)', r.body.description, '');
   }
 
+  console.log('\n[10] أسعار مضروبة من شي إن (حماية من كترة الجلب): الحقيقية بالدينار مضاعفات 0.1 — غير هيك ← بلا سعر');
+  {
+    // صفحة شي إن الأردن بالدينار: الحقيقية (7.50/4.80/3.50) والمضروبة (10.59/7.07/4.96)
+    const jod = (retail) => fix('shein-retail.html').replace(/"priceCurrency":"USD"/g, '"priceCurrency":"JOD"')
+      .replace(/"amount":"10\.59"(,"usdAmount":"10\.59")?/g, '"amount":"' + retail[0] + '"').replace(/"amount":"7\.07"/g, '"amount":"' + retail[1] + '"')
+      .replace(/"retailPrice":\{"amount":"5\.00"\}/g, '"retailPrice":{"amount":"' + retail[2] + '"}')
+      .replace(/"price":"9\.83"/g, '"price":"' + retail[0] + '"').replace(/"price":"6\.63"/g, '"price":"' + retail[1] + '"').replace(/"price":"5\.00"/g, '"price":"' + retail[2] + '"')
+      .replace(/"salePrice":\{"amount":"(9\.83|6\.63)"(,"usdAmount":"9\.83")?\}/g, '"salePrice":{"amount":"1.00"}').replace(/"salePrice":\{"amount":"5\.00"\}/g, '"salePrice":{"amount":"1.00"}');
+    const GOOD = jod(['7.50', '4.80', '3.50']), BAD = jod(['10.59', '7.07', '4.96']);
+    const canary = (price) => GOOD.replace(/"amount":"7\.50"/g, '"amount":"' + price + '"').replace(/"price":"7\.50"/g, '"price":"' + price + '"');
+    let asked = [];
+    const mock = (page, can) => async (url) => {
+      const u = String(url);
+      if (u.includes('/auth/v1/user')) return new Response('{}', { status: 200 });
+      asked.push(u);
+      if (u === 'https://jo.shein.com/x-p-453108758.html') return new Response(page, { status: 200 });
+      if (u === 'https://jo.shein.com/x-p-20832643.html') return can == null ? new Response('', { status: 404 }) : new Response(canary(can), { status: 200 });
+      return new Response('', { status: 404 });
+    };
+    global.fetch = mock(GOOD, '1.20'); asked = [];
+    r = await call({ url: 'https://jo.shein.com/x-p-453108758.html' });
+    eq('حقيقية: السعر بالدينار متل ما هو', [r.body.ok, r.body.currency, r.body.price, r.body.badPrice, r.body.partial], [true, 'JOD', 7.5, undefined, undefined]);
+    eq('حقيقية: أسعار الخيارات', r.body.skus.map(v => v.price), [7.5, 4.8, 4.8, 3.5]);
+    ok('فحص المنتج المرجعي بنفس اللحظة', asked.includes('https://jo.shein.com/x-p-20832643.html'), JSON.stringify(asked));
+
+    global.fetch = mock(BAD, '1.20');
+    r = await call({ url: 'https://jo.shein.com/x-p-453108758.html' });
+    eq('مضروبة: بلا سعر ولا أسعار خيارات', [r.body.ok, r.body.price, r.body.badPrice, r.body.partial, r.body.skus.map(v => v.price)], [true, null, true, true, [null, null, null, null]]);
+    ok('مضروبة: رسالة واضحة', /أسعار غلط/.test(r.body.error || ''), r.body.error);
+    ok('…والباقي جاهز (الاسم والصور والخيارات والمخزون)', r.body.title && r.body.images.length && r.body.skus.length === 4 && r.body.skus.some(v => v.inStock === false), JSON.stringify(r.body).slice(0, 200));
+
+    global.fetch = mock(GOOD, '4.46');
+    r = await call({ url: 'https://jo.shein.com/x-p-453108758.html' });
+    eq('أسعار المنتج مدوّرة بالصدفة بس المرجعي مضروب ← بلا سعر', [r.body.price, r.body.badPrice], [null, true]);
+
+    global.fetch = mock(GOOD, null);
+    r = await call({ url: 'https://jo.shein.com/x-p-453108758.html' });
+    eq('المرجعي مش متاح ← منعتمد على أسعار المنتج', [r.body.price, r.body.badPrice], [7.5, undefined]);
+
+    global.fetch = mock(fix('shein-retail.html'), '4.46'); asked = [];
+    r = await call({ url: 'https://jo.shein.com/x-p-453108758.html' });
+    eq('صفحة بالدولار ← بلا فحص ولا طلب إضافي', [r.body.price, r.body.badPrice, asked.includes('https://jo.shein.com/x-p-20832643.html')], [10.59, undefined, false]);
+  }
+
   global.fetch = realFetch;
   console.log('\n' + (fail ? '❌ فشل ' + fail + ' / نجح ' + pass : '✅ كل الاختبارات ناجحة (' + pass + ')'));
   process.exit(fail ? 1 : 0);

@@ -1,37 +1,16 @@
-// فحص مؤقت (بينحذف): شو بيشوف سيرفر نتلايفي من أسعار شي إن هلق
-const UAS = { tw: 'Twitterbot/1.0', slack: 'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)', tg: 'TelegramBot (like TwitterBot)' };
-const pick = (s, k) => (s.match(new RegExp('"' + k + '"\\s*:\\s*\\{[^{}]*?"amount"\\s*:\\s*"([\\d.]+)"')) || [])[1];
-async function one(id, site, ua, cur) {
-  const t0 = Date.now();
-  try {
-    const host = site === 'mjo' ? 'm.shein.com/jo' : site + '.shein.com';
-    const r = await fetch('https://' + host + '/x-p-' + id + '.html', { headers: { 'User-Agent': UAS[ua], 'Accept-Language': 'ar', Cookie: 'currency=' + cur }, redirect: 'follow' });
-    const s = await r.text();
-    return { id, site, ua, cur, st: r.status, risk: /risk\/challenge/.test(r.url), size: s.length, retail: pick(s, 'retailPrice'), sale: pick(s, 'salePrice'), ms: Date.now() - t0 };
-  } catch (e) { return { id, site, ua, cur, err: String(e).slice(0, 80) }; }
-}
-async function skus(id) {
-  try {
-    const r = await fetch('https://jo.shein.com/x-p-' + id + '.html', { headers: { 'User-Agent': UAS.tw, 'Accept-Language': 'ar', Cookie: 'currency=JOD' }, redirect: 'follow' });
-    const s = await r.text();
-    const all = k => [...new Set([...s.matchAll(new RegExp('"' + k + '"\\s*:\\s*\\{[^{}]*?"amount"\\s*:\\s*"([\\d.]+)"', 'g'))].map(m => m[1]))].slice(0, 40);
-    return { id, st: r.status, retail: all('retailPrice'), sale: all('salePrice') };
-  } catch (e) { return { id, err: String(e).slice(0, 80) }; }
-}
+// فحص مؤقت (بينحذف): الدالة الحقيقية من سيرفر نتلايفي — هل الأسعار الحقيقية بتمرق وما في badPrice غلط
+const real = global.fetch;
 exports.handler = async (event) => {
-  const q = event.queryStringParameters || {};
-  if (q.mode === 'skus') {
-    const ids = (q.ids || '').split(',').filter(Boolean).slice(0, 16);
-    const out = await Promise.all(ids.map(skus));
-    return { statusCode: 200, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }, body: JSON.stringify({ at: new Date().toISOString(), out }) };
-  }
-  const ids = (q.ids || '488916555,20832643').split(',').slice(0, 4);
-  const jobs = [];
-  for (const id of ids) {
-    jobs.push(one(id, 'jo', 'tw', 'JOD'), one(id, 'jo', 'tw', 'USD'), one(id, 'ar', 'tw', 'USD'));
-    if (q.more) jobs.push(one(id, 'jo', 'slack', 'JOD'), one(id, 'jo', 'tg', 'JOD'), one(id, 'mjo', 'tw', 'JOD'));
-  }
-  const [out, ip] = await Promise.all([Promise.all(jobs), fetch('https://www.cloudflare.com/cdn-cgi/trace').then(r => r.text()).catch(() => '')]);
-  return { statusCode: 200, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
-    body: JSON.stringify({ ip: (ip.match(/ip=([^\n]+)/) || [])[1], at: new Date().toISOString(), region: process.env.AWS_REGION, out }) };
+  const url = (event.queryStringParameters || {}).url || '';
+  if (!/^https:\/\/(ar|jo)\.shein\.com\/x-p-\d{5,}\.html$/.test(url)) return { statusCode: 400, body: 'bad url' };
+  global.fetch = (u, o) => String(u).includes('/auth/v1/user') ? Promise.resolve(new Response('{"id":"t"}', { status: 200 })) : real(u, o);
+  try {
+    const { handler } = require('./import-product.js');
+    const t0 = Date.now();
+    const r = await handler({ httpMethod: 'GET', headers: { authorization: 'Bearer t' }, queryStringParameters: { url } });
+    const j = JSON.parse(r.body);
+    return { statusCode: 200, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }, body: JSON.stringify({
+      url, ms: Date.now() - t0, ok: j.ok, cur: j.currency, price: j.price, badPrice: j.badPrice, notJo: j.notJo, patterns: j.patterns,
+      skus: (j.skus || []).length, sp: [...new Set((j.skus || []).map(v => v.price))].slice(0, 10), err: j.error }) };
+  } finally { global.fetch = real; }
 };
