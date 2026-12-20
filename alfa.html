@@ -167,7 +167,7 @@ $('#lf').addEventListener('submit', async e => {
 });
 $('#out').addEventListener('click', () => sb.auth.signOut());
 
-async function boot() { await loadCats(); await loadProducts(); resetForm(); tab('products'); }
+async function boot() { await loadCats(); await loadProducts(); resetForm(); tab('products'); upgradeMedia(); }
 function tab(n) {
   ['products', 'form', 'cats'].forEach(t => {
     $('#t-' + t).hidden = t !== n;
@@ -257,7 +257,7 @@ $('#catlist').addEventListener('click', async e => {
 /* ---------- قائمة المنتجات ---------- */
 async function loadProducts() {
   const { data, error } = await sb.from('products')
-    .select('id,code,title,description,status,final_price,shein_price,margin_percent,source_url,product_images(url,sort_order)')
+    .select('id,code,title,description,status,final_price,shein_price,margin_percent,source_url,product_images(url,sort_order),product_variants(color,size)')
     .order('created_at', { ascending: false })
     .order('sort_order', { referencedTable: 'product_images' }).limit(3, { referencedTable: 'product_images' });   // صورة القائمة بس (التعديل بيجيب كل الصور)
   if (error) return toast(error.message);
@@ -578,6 +578,7 @@ async function oneGo() {
         : 'تم استخراج الرابط — اكتب الاسم والسعر، أو انتظر الجلب التلقائي…';
     }
     const btn = $('#one-go'); btn.disabled = true; btn.textContent = 'جاري الجلب...';
+    mediaHold = Date.now() + 30000;   // صور المنتجات القديمة بالخلفية بتستنى (حتى ما يتأثر سعر الجلب)
     msg.textContent = 'نجرب الجلب التلقائي...';
     try {
       const { data: { session } } = await sb.auth.getSession();
@@ -756,10 +757,10 @@ $('#save-draft').addEventListener('click', () => save('draft'));
 /* ---------- تحديث المنتجات المحفوظة من شي إن (بنفس الكود) ----------
    صور كل لون/نقشة وكل موديل + اسم كل لون + سعر كل خيار (سعر شي إن + الزيادة) + المخزون + الفئة. الكود والاسم والوصف والحالة ما بتتغير.
    أي منتج ما انجلب كامل (فشل، نقشة ناقصة، عملة غير الدولار/الدينار) ← ما بينلمس وبينذكر بالنتيجة. */
-async function fetchImport(url) {
+async function fetchImport(url, media) {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) throw new Error('سجّل الدخول أولاً');
-  const r = await fetch('/.netlify/functions/import-product?url=' + encodeURIComponent(url), { headers: { Authorization: 'Bearer ' + session.access_token } });
+  const r = await fetch('/.netlify/functions/import-product?url=' + encodeURIComponent(url) + (media ? '&media=1' : ''), { headers: { Authorization: 'Bearer ' + session.access_token } });
   return r.json().catch(() => ({}));
 }
 function importVariants(j, base, add) {
@@ -796,6 +797,61 @@ async function refreshOne(p) {
   r = await sb.from('product_images').insert(imgs.map((url, i) => ({ product_id: p.id, url, sort_order: i }))); if (r.error) throw r.error;
   r = await sb.from('product_variants').delete().eq('product_id', p.id); if (r.error) throw r.error;
   r = await sb.from('product_variants').insert(vs.map(v => ({ product_id: p.id, ...v }))); if (r.error) throw r.error;
+  mediaDone(p.id);
+}
+
+/* ---------- صور الخيارات للمنتجات القديمة (تلقائي) ----------
+   المنتجات اللي انحفظت قبل «صور كل خيار» ما فيها صور كل لون/موديل ← لما تفتح اللوحة منجيبها من شي إن بالخلفية،
+   منتج منتج (الأحدث أولاً)، بس للمنتجات اللي فيها أكتر من لون أو نوع موديلات. الصور وأسماء الألوان بس —
+   الأسعار والخيارات والمخزون ما بتنلمس. بيستنى إذا عم تجلب رابط أو تعدّل المنتج أو التحديث شغّال، وبيكمّل من وين وقف. */
+const MEDIA_KEY = 'lima_media_v1';
+let mediaRun = false, mediaHold = 0;
+const mediaState = () => { try { return Object.assign({ done: [], fail: {} }, JSON.parse(localStorage.getItem(MEDIA_KEY) || '{}')); } catch (e) { return { done: [], fail: {} }; } };
+const mediaSave = st => { try { localStorage.setItem(MEDIA_KEY, JSON.stringify(st)); } catch (e) {} };
+function mediaDone(id) { const st = mediaState(); if (!st.done.includes(id)) { st.done.push(id); mediaSave(st); } }
+const pause = ms => new Promise(r => setTimeout(r, ms));
+async function upgradeMedia() {
+  if (mediaRun) return; mediaRun = true;
+  const msg = $('#refresh-msg');
+  try {
+    const st0 = mediaState();
+    const hasOpts = p => { const v = p.product_variants || []; return new Set(v.map(x => x.color).filter(Boolean)).size > 1 || v.some(x => splitSize(x.size).model); };
+    const list = products.filter(p => !st0.done.includes(p.id) && hasOpts(p) && /^https?:\/\//i.test(p.source_url || '') && Extract.sourceOf(p.source_url) === 'shein');
+    let n = 0, ok = 0;
+    for (const p of list) {
+      while ($('#refresh').disabled || Date.now() < mediaHold) await pause(2000);
+      if (!products.some(x => x.id === p.id) || mediaState().done.includes(p.id)) continue;   // انحذف أو تحدّث بزر التحديث
+      msg.textContent = 'صور الخيارات للمنتجات القديمة: ' + (++n) + '/' + list.length + ' (' + p.code + ')…';
+      let res = null;
+      try { res = await upgradeOne(p); } catch (e) { res = null; }
+      const st = mediaState();
+      if (res && res.done) { if (!st.done.includes(p.id)) st.done.push(p.id); ok++; }
+      else if (!(res && res.skip) && (st.fail[p.id] = (st.fail[p.id] || 0) + 1) >= 3) st.done.push(p.id);   // ما انجلب 3 مرات ← منتركه
+      mediaSave(st);
+      if (p !== list[list.length - 1]) await pause(res && res.slow ? 60000 : 5000);   // شي إن عم يعطي أسعار غلط/ما ردّ (كترة جلب) ← منبطّئ
+    }
+    if (n && !$('#refresh').disabled) msg.textContent = 'صور الخيارات للمنتجات القديمة: تحدّث ' + ok + ' من ' + n + ' ✓';
+  } finally { mediaRun = false; }
+}
+async function upgradeOne(p) {
+  const j = await fetchImport(p.source_url, true);
+  if (!j || !j.ok || !(j.images || []).length) return null;
+  if (j.patterns && j.patterns.priced < j.patterns.total) return { slow: true };   // نقشة ما انجلبت ← ما منلمسو هلق (منرجع نجرب)
+  const imgs = tagImages(j);
+  if (editing === p.id || $('#refresh').disabled) return { skip: true };   // عم تعدّله هلق ← بالمرة الجاية (مش فشل)
+  if (imgs.some(l => /#[csmv]=/.test(l))) {   // في صور خيارات ← منحطها (بترتيب شي إن)
+    const cur = await sb.from('product_images').select('url,sort_order').eq('product_id', p.id).order('sort_order');
+    if (cur.error) throw cur.error;
+    if ((cur.data || []).map(i => i.url).join('\n') !== imgs.join('\n')) {
+      let r = await sb.from('product_images').delete().eq('product_id', p.id); if (r.error) throw r.error;
+      r = await sb.from('product_images').insert(imgs.map((url, i) => ({ product_id: p.id, url, sort_order: i }))); if (r.error) throw r.error;
+    }
+  }
+  const now = await sb.from('products').select('description').eq('id', p.id).single();   // الوصف الحالي (لو عدّلته من شوي)
+  if (now.error) throw now.error;
+  const desc = withColorTitles(now.data.description, j.colorTitles);
+  if (desc !== String(now.data.description || '').trim()) { const r = await sb.from('products').update({ description: desc || null }).eq('id', p.id); if (r.error) throw r.error; }
+  return { done: true, slow: !!j.badPrice };
 }
 $('#refresh').addEventListener('click', async () => {
   if (editing) return toast('أنهِ تعديل المنتج الحالي أولاً');

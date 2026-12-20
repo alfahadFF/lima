@@ -348,6 +348,11 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
     ok('صفحة المنتج من شي إن الأردن', asked.includes('https://jo.shein.com/x-p-45249236.html'), JSON.stringify(asked));
     ok('كل موديل بصورته من شي إن (7 صور مختلفة)', r.body.skus.every(v => /^https:\/\/img\.ltwebstatic\.com\//.test(v.image)) && new Set(r.body.skus.map(v => v.image)).size === 7, JSON.stringify(r.body.skus.map(v => v.image)));
     eq('نقشة وحدة ← بلا صور/أسماء ألوان', [r.body.colorGallery, r.body.colorTitles], [undefined, undefined]);
+    ok('عادةً: صفحة المنتج المرجعي (20832643) بتنجلب للتأكد من الأسعار', asked.includes('https://jo.shein.com/x-p-20832643.html'), JSON.stringify(asked));
+    asked.length = 0;
+    r = await call({ url: 'https://onelink.shein.com/64/6bru4yeo4nl1?shc=2_RhmcwiISDiE', media: '1' });
+    ok('media=1 (صور المنتجات القديمة): بلا صفحة المنتج المرجعي (جلب أقل من شي إن)', !asked.includes('https://jo.shein.com/x-p-20832643.html') && asked.includes('https://jo.shein.com/x-p-45249236.html'), JSON.stringify(asked));
+    ok('media=1: الصور وصورة كل موديل واصلين', r.body.ok && r.body.images.length === 2 && r.body.skus.filter(v => v.image).length === 7, JSON.stringify(r.body.skus.map(v => v.image)));
   }
 
   global.fetch = realFetch;
