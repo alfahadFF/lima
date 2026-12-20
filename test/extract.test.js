@@ -329,5 +329,26 @@ console.log('\n[X] الخيار التالت (مثل «نوع الموديلات
   eq('خيارات JSON-LD الملونة ما تأثرت', [g.skus.map(v => v.color), g.models], [['قطعتين', 'أوراق الشاي', 'إطار فضي', 'بدون خصم'], []]);
 }
 
+console.log('\n[S] صورة كل خيار من شي إن (skuImages): الموديل/اللون المختار بيبيّن صورته');
+{
+  const r = fromHtml(fix('shein-extra-attr.html'), 'https://jo.shein.com/x-p-45249236.html');
+  const tail = u => String(u || '').split('/').pop().slice(10, 22);
+  eq('كل موديل بصورته (من صفحة شي إن الحقيقية)', r.skus.map(v => [v.model, tail(v.image)]), [
+    ['#1', '1b6fff1a56ba'], ['#2', '2ab32ce363a4'], ['#3', '978dfc51a67c'], ['#5', '85b75d2a3a5d'], ['#6', 'aa18aa29e79f'],
+    ['حافة سنبلة القمح على شكل ماسة', '3ccb599293de'], ['حافة سنبلة القمح المستديرة المزدوجة', 'defc553fbc0f']]);
+  ok('الصور روابط كاملة https', r.skus.every(v => /^https:\/\/img\.ltwebstatic\.com\//.test(v.image)), JSON.stringify(r.skus.map(v => v.image)));
+  ok('7 صور مختلفة', new Set(r.skus.map(v => v.image)).size === 7);
+  // صفحة بلا skuImages ← الخيارات بدون صورة (ما منخترع)
+  const b = fromHtml(fix('shein-ar-pattern-b.html'), '');
+  ok('بلا skuImages ← بلا صورة خيار', b.skus.length > 0 && b.skus.every(v => !('image' in v)), JSON.stringify(b.skus));
+  // ألوان داخل الصفحة (لون العدسات) إلها صورها بشي إن ← كل لون بصورته
+  const html = fix('shein-retail.html').replace('</body>', '<script>var x = {"currentSkcImgInfo":{"skuImages":{"I0tea":"//img.ltwebstatic.com/v4/j/spmp/2026/04/20/a5/tea_thumbnail_900x.webp","I2silver":"//img.ltwebstatic.com/v4/j/spmp/2026/04/20/b6/silver_thumbnail_900x.webp"}}};</script></body>');
+  const g = fromHtml(html, '');
+  eq('صورة كل لون من skuImages (واللي ما إلو صورة بدونها)', g.skus.map(v => [v.color, v.image || null]), [
+    ['قطعتين', null], ['أوراق الشاي', 'https://img.ltwebstatic.com/v4/j/spmp/2026/04/20/a5/tea_thumbnail_900x.webp'],
+    ['إطار فضي', 'https://img.ltwebstatic.com/v4/j/spmp/2026/04/20/b6/silver_thumbnail_900x.webp'], ['بدون خصم', null]]);
+  eq('الأسعار ما تأثرت', g.skus.map(v => v.price), fromHtml(fix('shein-retail.html'), '').skus.map(v => v.price));
+}
+
 console.log('\n' + (fail ? '❌ فشل ' + fail + ' / نجح ' + pass : '✅ كل الاختبارات ناجحة (' + pass + ')'));
 process.exit(fail ? 1 : 0);

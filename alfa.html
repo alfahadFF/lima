@@ -257,8 +257,9 @@ $('#catlist').addEventListener('click', async e => {
 /* ---------- قائمة المنتجات ---------- */
 async function loadProducts() {
   const { data, error } = await sb.from('products')
-    .select('id,code,title,status,final_price,shein_price,margin_percent,source_url,product_images(url,sort_order)')
-    .order('created_at', { ascending: false });
+    .select('id,code,title,description,status,final_price,shein_price,margin_percent,source_url,product_images(url,sort_order)')
+    .order('created_at', { ascending: false })
+    .order('sort_order', { referencedTable: 'product_images' }).limit(3, { referencedTable: 'product_images' });   // صورة القائمة بس (التعديل بيجيب كل الصور)
   if (error) return toast(error.message);
   products = data; drawProducts(); applyMarkup();
 }
@@ -453,8 +454,8 @@ function applyImport(j) {
   // شي إن الأردن بالدينار ← بنعرضه بالدينار وبنحوّله للدولار (سعر شي إن وأسعار الخيارات)
   const cur = String(j.currency || '').toUpperCase(), toUsd = x => x == null ? null : cur === 'JOD' ? usdOfJod(x) : x;
   if (cur === 'JOD' && j.price != null) setJod(j.price); else setUsd(j.price);
-  $('#f-desc').value = j.description || '';
-  $('#f-images').value = tagColorImages(j.images || [], j.colorImages).join('\n');
+  $('#f-desc').value = withColorTitles(j.description || '', j.colorTitles);
+  $('#f-images').value = tagImages(j).join('\n');
   setAutoCat(j.categories);
   $('#f-colors').value = (j.colors || []).join('، ');
   $('#f-sizes').value = (j.sizes || []).join('، ');
@@ -481,21 +482,48 @@ function applyImport(j) {
   $('#f-title').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
-/* صورة كل نقشة: نعلّم الصورة بأسماء ألوانها «رابط#c=لون|لون» — المتجر يبدّل الصورة لما الزبون يختار اللون (مثل شي إن).
+/* صور كل خيار مثل شي إن: كل صورة بتنعلّم بخياراتها — «رابط#c=لون|لون» صور هالألوان (كل صور النقشة)،
+   و«#v=1» صورة الخيار نفسه من شي إن (للون «#c=» أو الموديل «#m=» أو المقاس «#s=») — والمتجر بيعرض صور اللي اختاره الزبون بس.
    العلامة بعد # ما بتنرسل لسيرفر الصور، فالصورة تتحمّل عادي. */
-function tagColorImages(images, colorImages) {
+function tagImages(j) {
   const key = u => String(u).split('#')[0].split('?')[0].replace(/_thumbnail_[^.\/]*/i, '').replace(/\.(jpe?g|png|webp|avif|gif)$/i, '').toLowerCase();
-  const lines = images.slice(), groups = new Map();
-  Object.entries(colorImages || {}).forEach(([color, u]) => {
-    if (!u || !color) return;
-    const k = key(u); if (!groups.has(k)) groups.set(k, { u, colors: [] });
-    groups.get(k).colors.push(color);
+  const clean = u => String(u).split('#')[0];
+  // صور كل لون (نقشة) بترتيب صفحته بشي إن: صورته الرئيسية وبعدها صور صفحته — ألوان النقشة الوحدة إلها نفس الصور
+  const gal = j.colorGallery || {}, reps = j.colorImages || {}, groups = new Map();
+  [...new Set(Object.keys(reps).concat(Object.keys(gal)))].forEach(c => {
+    const seen = new Set(), list = [reps[c]].concat(gal[c] || []).filter(u => u && !seen.has(key(u)) && seen.add(key(u)));
+    if (!list.length) return;
+    const sig = list.map(key).join(' ');
+    if (!groups.has(sig)) groups.set(sig, { list, colors: [] });
+    groups.get(sig).colors.push(c);
   });
-  groups.forEach((g, k) => {
-    const i = lines.findIndex(x => key(x) === k), tag = '#c=' + g.colors.join('|');
-    if (i >= 0) lines[i] = lines[i].split('#')[0] + tag; else lines.push(g.u + tag);
+  const k0 = (j.images || []).length ? key(j.images[0]) : null, has0 = g => g.list.some(u => key(u) === k0);
+  const gl = [...groups.values()].sort((a, b) => has0(b) - has0(a));   // نقشة المنتج المشارَك أولاً (صورته الأولى = صورة المنتج)
+  const out = [];
+  gl.forEach(g => g.list.forEach(u => out.push(clean(u) + '#c=' + g.colors.map(tagVal).join('|'))));
+  // صور المنتج اللي مش لنقشة معيّنة (أو منتج بنقشة وحدة) ← لكل الألوان
+  const inGroups = new Set(gl.flatMap(g => g.list.map(key))), seen = new Set();
+  (j.images || []).forEach(u => { const k = key(u); if (!inGroups.has(k) && !seen.has(k) && seen.add(k)) out.push(clean(u)); });
+  // صورة كل خيار (لون/موديل/مقاس) من شي إن: بنعلّمها بالقيم اللي بتخصها (الخيار اللي كل قيمه إلها نفس الصورة ما بينذكر)
+  const skus = j.skus || [], all = k => new Set(skus.map(v => v[k] || ''));
+  const byImg = new Map();
+  skus.filter(v => v.image).forEach(v => { const k = key(v.image); if (!byImg.has(k)) byImg.set(k, { u: String(v.image).split('#')[0], list: [] }); byImg.get(k).list.push(v); });
+  byImg.forEach(({ u, list }) => {
+    const tag = [['c', 'color'], ['s', 'size'], ['m', 'model']].map(([t, k]) => {
+      const vals = [...new Set(list.map(v => v[k] || ''))];
+      return all(k).size < 2 || vals.length >= all(k).size || vals.includes('') ? '' : '#' + t + '=' + vals.map(tagVal).join('|');
+    }).join('');
+    if (tag) out.push(u + tag + '#v=1');
   });
-  return lines;
+  return out;
+}
+/* اسم كل لون من شي إن (كل لون/نقشة منتج مستقل باسمه) ← سطور «‖اللون‖الاسم» بآخر الوصف،
+   والمتجر بيعرض اسم ووصف اللون اللي اختاره الزبون. الوصف نفسه ما بيتغير. */
+function withColorTitles(desc, titles) {
+  const base = splitDesc(desc).text;
+  const lines = Object.entries(titles || {}).filter(([c, t]) => c && t)
+    .map(([c, t]) => '\u2016' + String(c).replace(/[\u2016\n]/g, ' ').trim() + '\u2016' + String(t).replace(/\s*\n\s*/g, ' ').trim());
+  return lines.length ? (base ? base + '\n\n' : '') + lines.join('\n') : base;
 }
 
 function previewImport(j) {
@@ -726,7 +754,7 @@ $('#save').addEventListener('click', () => save('published'));
 $('#save-draft').addEventListener('click', () => save('draft'));
 
 /* ---------- تحديث المنتجات المحفوظة من شي إن (بنفس الكود) ----------
-   صورة كل لون/نقشة + سعر كل خيار (سعر شي إن + الزيادة) + المخزون + الفئة. الكود والاسم والوصف والحالة ما بتتغير.
+   صور كل لون/نقشة وكل موديل + اسم كل لون + سعر كل خيار (سعر شي إن + الزيادة) + المخزون + الفئة. الكود والاسم والوصف والحالة ما بتتغير.
    أي منتج ما انجلب كامل (فشل، نقشة ناقصة، عملة غير الدولار/الدينار) ← ما بينلمس وبينذكر بالنتيجة. */
 async function fetchImport(url) {
   const { data: { session } } = await sb.auth.getSession();
@@ -752,11 +780,13 @@ async function refreshOne(p) {
   const cur = String(j.currency || 'USD').toUpperCase();
   if (cur !== 'USD' && cur !== 'JOD') throw new Error('السعر مش بالدولار ولا بالدينار');
   if (cur === 'JOD') j = Object.assign({}, j, { price: usdOfJod(j.price), skus: (j.skus || []).map(v => Object.assign({}, v, { price: v.price == null ? null : usdOfJod(v.price) })) });
-  const imgs = tagColorImages(j.images || [], j.colorImages);
+  const imgs = tagImages(j);
   if (!imgs.length) throw new Error('بلا صور');
   const price = j.price, want = r2(price + MARKUP), vs = importVariants(j, price, MARKUP);
   const row = { shein_price: price, margin_percent: percentFor(price, MARKUP) };
   if ((j.categories || []).length) row.category_id = await ensureCatPath(j.categories);
+  const desc = withColorTitles(p.description, j.colorTitles);   // أسماء الألوان من شي إن (الوصف نفسه متل ما هو)
+  if (desc !== String(p.description || '').trim()) row.description = desc || null;
   const write = () => sb.from('products').update(row).eq('id', p.id).select('id,final_price').single();
   let { data, error } = await write();
   if (error && error.code === '22P02' && /integer/i.test(error.message || '')) { row.margin_percent = Math.round(row.margin_percent); ({ data, error } = await write()); }

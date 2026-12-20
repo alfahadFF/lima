@@ -220,11 +220,21 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
     ok('الصور بالحجم الكامل (بدون _thumbnail_405x552)', Object.values(r.body.colorImages).every(u => /^https:\/\/img\.ltwebstatic\.com\//.test(u) && !/thumbnail_405x552/.test(u)), JSON.stringify(r.body.colorImages));
     eq('التصنيف يوصل للوحة', r.body.categories.map(n => n.name), ['ملابس واكسسوارات', 'اكسسوارات نسائية', 'نظارات نسائية وإكسسوارات نظارات', 'نظارات شمسية نسائية']);
     eq('السعر الأساسي = النقشة المشارَكة', r.body.price, 13.18);
+    // صور واسم كل نقشة (كل لون بيبيّن صوره واسمه بالمتجر)
+    const E = require('../extract.js'), A = E.fromHtml(fix('shein-ar-pattern-a.html'), ''), B = E.fromHtml(fix('shein-ar-pattern-b.html'), '');
+    // «متعدد الألوان» = خيار النقشة المشارَكة (A)، والتلاتة التانيين خيارات النقشة B
+    eq('صور كل لون = صور صفحة نقشته', Object.entries(r.body.colorGallery).map(([c, l]) => [c, l.length, l[0] === (c === 'متعدد الألوان' ? A : B).images[0]]), [
+      ['متعدد الألوان', 12, true], ['قطعتين (رمادي ذهبي + شاي ذهبي)', 12, true], ['أوراق الشاي بإطار ذهبي', 12, true], ['إطار فضي قطعة رمادية', 12, true]]);
+    eq('صور النقشة المشارَكة = صور المنتج', r.body.colorGallery['متعدد الألوان'], r.body.images);
+    eq('اسم كل لون من صفحة نقشته (بس المختلف عن اسم المنتج)', r.body.colorTitles, {
+      'قطعتين (رمادي ذهبي + شاي ذهبي)': B.title, 'أوراق الشاي بإطار ذهبي': B.title, 'إطار فضي قطعة رمادية': B.title });
+    ok('اسم المنتج = النقشة المشارَكة', r.body.title === A.title && A.title !== B.title, r.body.title);
 
     asked = []; failB = true;
     r = await call({ url: 'https://ar.shein.com/x-p-453530243.html' });
     eq('نقشة ما وصلت ← ما تنضاف بسعر غلط', [r.body.ok, r.body.patterns, r.body.skus.length], [true, { total: 2, priced: 1 }, 1]);
     eq('…ولا صورة ألوان لنقشة وحدة', r.body.colorImages, undefined);
+    eq('…ولا صور/أسماء ألوان لنقشة وحدة', [r.body.colorGallery, r.body.colorTitles], [undefined, undefined]);
 
     asked = [];
     global.fetch = async (url) => {
@@ -336,6 +346,8 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
       ['متعدد الألوان', 'مقاس واحد', 'حافة سنبلة القمح على شكل ماسة', 1.7, true], ['متعدد الألوان', 'مقاس واحد', 'حافة سنبلة القمح المستديرة المزدوجة', 1.9, true]]);
     eq('للوحة: لون واحد، مقاس واحد، 7 نوع موديلات باسمها', [r.body.colors, r.body.sizes, r.body.models.length, r.body.modelName], [['متعدد الألوان'], ['مقاس واحد'], 7, 'نوع الموديلات']);
     ok('صفحة المنتج من شي إن الأردن', asked.includes('https://jo.shein.com/x-p-45249236.html'), JSON.stringify(asked));
+    ok('كل موديل بصورته من شي إن (7 صور مختلفة)', r.body.skus.every(v => /^https:\/\/img\.ltwebstatic\.com\//.test(v.image)) && new Set(r.body.skus.map(v => v.image)).size === 7, JSON.stringify(r.body.skus.map(v => v.image)));
+    eq('نقشة وحدة ← بلا صور/أسماء ألوان', [r.body.colorGallery, r.body.colorTitles], [undefined, undefined]);
   }
 
   global.fetch = realFetch;

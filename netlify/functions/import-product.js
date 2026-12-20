@@ -221,7 +221,8 @@ async function sheinOptions(page, data, extra, timeLeft) {
     }));
     got.forEach(g => { if (g) pages.push(g); });
   }
-  const skus = [], owner = new Map(), colorImages = {};
+  // كل لون (نقشة) بصوره وعنوانه متل شي إن: المتجر بيبدّل الصور والعنوان والوصف حسب اللون المختار
+  const skus = [], owner = new Map(), colorImages = {}, colorGallery = {}, colorTitles = {};
   const imgOf = {}; pats.forEach(p => { if (p.img) imgOf[p.name] = p.img; });
   for (const { name, d } of pages) {
     const pattern = name || d.groupColor || (d.colors || [])[0] || null;
@@ -235,11 +236,14 @@ async function sheinOptions(page, data, extra, timeLeft) {
       if (owner.has(k()) && owner.get(k()) !== pattern && pattern) color = (color || '') + ' (' + pattern + ')';   // نفس الاسم في نقشتين
       if (owner.has(k())) continue;
       owner.set(k(), pattern);
-      skus.push({ color: color || null, size: v.size || null, model, price: v.price != null ? v.price : d.price, inStock: v.inStock !== false });
+      skus.push({ color: color || null, size: v.size || null, model, price: v.price != null ? v.price : d.price, inStock: v.inStock !== false,
+        ...(v.image ? { image: v.image } : {}) });   // صورة الخيار (موديل…)
       if (color && pimg && pats.length > 1) colorImages[color] = pimg;
+      if (color && pats.length > 1) { colorGallery[color] = (d.images || []).slice(0, 12); if (d.title) colorTitles[color] = d.title; }
     }
   }
-  return { skus, total: Math.max(1, pats.length), priced: pages.length, colorImages, modelName: pages.map(x => x.d.modelName).find(Boolean) || '' };
+  return { skus, total: Math.max(1, pats.length), priced: pages.length, colorImages, colorGallery, colorTitles,
+    modelName: pages.map(x => x.d.modelName).find(Boolean) || '' };
 }
 
 // تصنيف ما وصل إلينا: صفحة منتج حقيقية / تحقق بشري / حجب صريح
@@ -358,6 +362,9 @@ exports.handler = async (event) => {
         data.modelName = data.models.length ? (op.modelName || data.modelName || '') : '';
         data.patterns = { total: op.total, priced: op.priced };
         if (new Set(Object.values(op.colorImages)).size > 1) data.colorImages = op.colorImages;
+        if (Object.keys(op.colorGallery).length > 1) data.colorGallery = op.colorGallery;
+        const titles = Object.entries(op.colorTitles).filter(([, t]) => t && t !== data.title);   // بس العناوين المختلفة
+        if (titles.length) data.colorTitles = Object.fromEntries(titles);
       }
     }
 

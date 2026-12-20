@@ -264,9 +264,10 @@
   /* ---------- خيارات شي إن الإضافية (غير المقاس) ----------
      بعض المنتجات إلها خيار تاني غير المقاس (مثل «نوع الموديلات»: ‎#1، ‎#2…) كل واحد بسعره ومخزونه،
      بس JSON-LD ما فيه غير المقاس ← كل الخيارات بتطلع «مقاس واحد» وبيضيعوا. الخيار موجود بـ sku_list (sku_sale_attr) برمز الخيار.
-     بيرجع { bySku: رمز الخيار ← [{name, value}] (من غير المقاس)، rank: ترتيب القيم متل شي إن (skc_sale_attr) }. */
+     بيرجع { bySku: رمز الخيار ← [{name, value}] (من غير المقاس)، rank: ترتيب القيم متل شي إن (skc_sale_attr)،
+             images: رمز الخيار ← صورته (skuImages — كل موديل إله صورته، متل ما بتتغير بشي إن لما تختاره) }. */
   function skuOptions(html) {
-    const bySku = new Map(), rank = new Map();
+    const bySku = new Map(), rank = new Map(), images = new Map();
     const isSize = (a) => String(a.attr_id) === '87' || String(a.isSize) === '1' || /^(ال)?مقاس$|^size$/i.test(String(a.attr_name || '').trim());
     for (let from = 0, n = 0; n < 8; n++) {
       const i = html.indexOf('"sku_list"', from);
@@ -293,7 +294,14 @@
         if (name && !rank.has(name)) rank.set(name, rank.size);
       }
     }
-    return { bySku, rank };
+    for (let from = 0, n = 0; n < 4 && !images.size; n++) {
+      const i = html.indexOf('"skuImages"', from);
+      if (i < 0) break;
+      from = i + 11;
+      const o = jsonObjectAt(html.slice(i), '"skuImages"');
+      if (o && typeof o === 'object') for (const [code, u] of Object.entries(o)) { const x = typeof u === 'string' ? tidyImage(u) : null; if (x) images.set(String(code), x); }
+    }
+    return { bySku, rank, images };
   }
   // مواقع تانية: السعر المشطوب بـ JSON-LD (طريقة Google) ← priceSpecification بنوع ListPrice / StrikethroughPrice
   function listPriceOf(offers) {
@@ -365,6 +373,7 @@
         const size = typeof p.size === 'string' && p.size.trim() ? p.size.trim() : null;
         // خيار تالت من sku_list (مثل «نوع الموديلات»: ‎#1، ‎#2…) ← model، واسمه modelName
         const more = extra && p.sku != null ? (extra.bySku.get(String(p.sku)) || []).filter((a) => a.value !== size && a.value !== color) : [];
+        const image = extra && extra.images && p.sku != null ? extra.images.get(String(p.sku)) : null;   // صورة هالخيار بشي إن
         if (pr != null && pr > 0) out.skus.push({
           color,
           size,
@@ -372,7 +381,8 @@
           _name: more.map((a) => a.name).filter(Boolean).join(' - ') || null,
           _rank: more.length && extra.rank.has(more[0].value) ? extra.rank.get(more[0].value) : 1e6,
           price: pr,
-          inStock: !/OutOfStock|SoldOut|Discontinued/i.test(String(offers.availability || ''))
+          inStock: !/OutOfStock|SoldOut|Discontinued/i.test(String(offers.availability || '')),
+          ...(image ? { image } : {})
         });
       }
     }
@@ -818,5 +828,5 @@
     return { url: u.origin + u.pathname + (u.search ? '?' + u.searchParams.toString() : ''), source: sourceOf(u.href) };
   }
 
-  return { fromHtml, fromText, fromShare, cleanUrl, route, sourceOf, tidyTitle, tidyImage, storeDesc, categoryPath, version: '1.11.0' };
+  return { fromHtml, fromText, fromShare, cleanUrl, route, sourceOf, tidyTitle, tidyImage, storeDesc, categoryPath, version: '1.12.0' };
 }));

@@ -39,7 +39,7 @@
   document.title = p.title + ' | ' + CONFIG.STORE_NAME;
   const imgs = (p.product_images || []).slice().sort((a, b) => a.sort_order - b.sort_order).map(i => imgTag(i.url))
     .filter(x => !isJunkImg(x.u));   // خلفية شي إن الرمادية (تحميل) ليست صورة منتج
-  const colorImg = c => c ? imgs.findIndex(x => x.colors.includes(c)) : -1;   // صورة اللون (مثل شي إن)
+  const D = splitDesc(p.description);   // الوصف + اسم كل لون من شي إن
   // الخيار التالت (نوع الموديلات) محفوظ مع المقاس ← منفصله
   const V = (p.product_variants || []).map(v => Object.assign({}, v, splitSize(v.size)));
   const uniq = a => [...new Set(a)];
@@ -50,11 +50,30 @@
   const KINDS = ['color', 'size', 'model'];
   const one = list => list.length === 1 ? list[0] : null;
   const sel = { color: one(colors), size: one(sizes), model: one(models) };
-  let qty = 1, shown = 0;
+  let qty = 1, shown = 0, galKey = null;
 
   const current = () => V.find(v => KINDS.every(k => (v[k] || null) === sel[k]));
   const avail = (kind, val) => V.some(v => v.in_stock && v[kind] === val &&
     KINDS.every(k => k === kind || !sel[k] || v[k] === sel[k]));
+
+  /* الصور حسب اختيار الزبون (مثل شي إن): صورة الموديل/المقاس المختار أولاً، بعدين صور اللون المختار.
+     بلا لون مختار ← صور النقشة الأساسية + أول صورة من كل لون. */
+  const specific = x => x.sku || x.sizes.length > 0 || x.models.length > 0;
+  function gallery() {
+    const fit = (x, k, list) => !list.length || (sel[k] != null && list.includes(sel[k]));
+    const own = imgs.filter(x => specific(x) && fit(x, 'color', x.colors) && fit(x, 'size', x.sizes) && fit(x, 'model', x.models));
+    const plain = imgs.filter(x => !specific(x));
+    let rest = sel.color ? plain.filter(x => x.colors.includes(sel.color)).concat(plain.filter(x => !x.colors.length)) : [];
+    if (!rest.length) {
+      const def = plain.length ? plain[0].colors.join('|') : '', seen = new Set();
+      rest = plain.filter(x => { const k = x.colors.join('|'); if (!x.colors.length || k === def) return true; if (seen.has(k)) return false; seen.add(k); return true; });
+    }
+    const urls = new Set(), out = own.concat(rest).filter(x => !urls.has(x.u) && urls.add(x.u));
+    return out.length ? out : imgs;
+  }
+  // اسم ووصف اللون المختار: كل لون بشي إن منتج مستقل باسمه، والوصف نفسه باسم اللون
+  const titleNow = () => (sel.color && D.titles.get(sel.color)) || p.title;
+  const descNow = () => { const t = sel.color && D.titles.get(sel.color); return storeDesc(t && p.title && D.text.includes(p.title) ? D.text.split(p.title).join(t) : D.text); };
 
   function group(title, kind, list) {
     if (!list.length) return '';
@@ -69,21 +88,23 @@
     const needs = (colors.length && !sel.color) ? 'اختر اللون' : (sizes.length && !sel.size) ? 'اختر المقاس'
       : (models.length && !sel.model) ? 'اختر ' + modelName : '';
     const msg = needs || (!ready ? 'هذا الخيار غير متوفر حالياً' : '');
+    const G = gallery(), key = G.map(x => x.u).join('\n'), title = titleNow(), desc = descNow();
+    if (key !== galKey) { galKey = key; shown = 0; }   // تغيّرت الصور ← أول صورة (صورة الخيار المختار)
     root.innerHTML = `
       <div class="gallery">
-        <div class="main">${img((imgs[shown] || {}).u, p.title)}</div>
-        ${imgs.length > 1 ? `<div class="thumbs">${imgs.map((x, i) => `<button data-img="${i}" aria-pressed="${i === shown}" aria-label="${esc(x.colors[0] || 'صورة ' + (i + 1))}">${img(x.u)}</button>`).join('')}</div>` : ''}
+        <div class="main">${img((G[shown] || {}).u, title)}</div>
+        ${G.length > 1 ? `<div class="thumbs">${G.map((x, i) => `<button data-img="${i}" aria-pressed="${i === shown}" aria-label="${esc(x.models[0] || x.sizes[0] || x.colors[0] || 'صورة ' + (i + 1))}">${img(x.u)}</button>`).join('')}</div>` : ''}
       </div>
       <div class="info">
         <div class="pid"><span class="tag">${esc(p.code)}</span>
           <button class="share" type="button" data-share aria-label="مشاركة المنتج"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>مشاركة</button></div>
-        <h1>${esc(p.title)}</h1>
+        <h1>${esc(title)}</h1>
         <p class="price"><bdi>${showPrice(price)}</bdi></p>
         ${group('اللون', 'color', colors)}
         ${group('المقاس', 'size', sizes)}
         ${group(modelName, 'model', models)}
         <p class="hint" role="status">${esc(msg)}</p>
-        ${storeDesc(p.description) ? `<p class="desc">${esc(storeDesc(p.description))}</p>` : ''}
+        ${desc ? `<p class="desc">${esc(desc)}</p>` : ''}
       </div>
       <div class="dock"><div class="wrap dockin">
         <div class="stepper"><button data-q="1" aria-label="زيادة">+</button><span>${qty}</span><button data-q="-1" aria-label="نقصان">−</button></div>
@@ -94,20 +115,20 @@
 
   const item = () => {
     const v = current();
-    return { variant_id: v.id, product_id: p.id, code: p.code, title: p.title, color: v.color, size: v.size,
+    return { variant_id: v.id, product_id: p.id, code: p.code, title: titleNow(), color: v.color, size: v.size,
       model: v.model || null, modelName: v.model ? modelName : null, qty,
-      price: v.price_override ?? p.final_price, image: (imgs[colorImg(sel.color)] || imgs[0] || {}).u || '' };
+      price: v.price_override ?? p.final_price, image: (gallery()[0] || imgs[0] || {}).u || '' };
   };
 
   root.addEventListener('click', e => {
     const t = e.target.closest('button'); if (!t || t.disabled) return;
-    if (t.dataset.color !== undefined) {
-      sel.color = sel.color === t.dataset.color ? null : t.dataset.color;
-      const ci = colorImg(sel.color);
-      if (ci >= 0) shown = ci;
+    const kind = ['color', 'size', 'model'].find(k => t.dataset[k] !== undefined);
+    if (kind) {
+      const before = ((gallery()[shown] || {}).u) || '';
+      sel[kind] = sel[kind] === t.dataset[kind] ? null : t.dataset[kind];
       draw();
-      if (ci >= 0) {
-        // صف الصور الصغيرة: نحرّكه أفقيًا فقط لصورة اللون
+      if (((gallery()[shown] || {}).u || '') !== before) {   // الصورة تغيّرت حسب الخيار ← نخلّي الزبون يشوفها
+        // صف الصور الصغيرة: نحرّكه أفقيًا فقط للصورة المعروضة
         const th = root.querySelector('.thumbs [aria-pressed="true"]'), tb = root.querySelector('.thumbs');
         if (th && tb) { const a = th.getBoundingClientRect(), c = tb.getBoundingClientRect(); tb.scrollBy({ left: (a.left + a.width / 2) - (c.left + c.width / 2), behavior: 'smooth' }); }
         // الصورة الكبيرة مخفية فوق (على الجوال) ← نطلع لها حتى يشوف الزبون الصورة الجديدة
@@ -115,8 +136,6 @@
         if (m.bottom < top + m.height * 0.4) window.scrollBy({ top: m.top - top - 8, behavior: 'smooth' });
       }
     }
-    else if (t.dataset.size !== undefined) { sel.size = sel.size === t.dataset.size ? null : t.dataset.size; draw(); }
-    else if (t.dataset.model !== undefined) { sel.model = sel.model === t.dataset.model ? null : t.dataset.model; draw(); }
     else if (t.dataset.share !== undefined) share();
     else if (t.dataset.img !== undefined) { shown = +t.dataset.img; draw(); }
     else if (t.dataset.q) { qty = Math.min(20, Math.max(1, qty + +t.dataset.q)); draw(); }

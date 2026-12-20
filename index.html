@@ -47,7 +47,8 @@
 
   const [p, c] = await Promise.all([
     sb.from('products').select('id,code,title,final_price,category_id,product_images(url,sort_order)')
-      .eq('status', 'published').order('created_at', { ascending: false }).limit(300),
+      .eq('status', 'published').order('created_at', { ascending: false }).limit(300)
+      .order('sort_order', { referencedTable: 'product_images' }).limit(3, { referencedTable: 'product_images' }),   // صورة البطاقة بس (مش كل صور الألوان)
     sb.from('categories').select('id,name,slug').order('sort_order').order('name'),
     FX.ready
   ]);

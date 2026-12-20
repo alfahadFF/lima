@@ -54,14 +54,28 @@ const NOIMG = '<span class="noimg-store" role="img" aria-label="ليمار ست�
 function imgFail(el) { el.onerror = null; el.insertAdjacentHTML('afterend', NOIMG); el.remove(); }
 const imgOf = list => (list || []).filter(i => i && !isJunkImg(i.url)).sort((a, b) => a.sort_order - b.sort_order)[0];
 const img = (url, alt = '') => !url ? '' : isJunkImg(url) ? NOIMG
-  : `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(String(url).split('#c=')[0])}" alt="${esc(alt)}" onerror="imgFail(this)">`;
-// صورة لون معيّن: «رابط#c=لون|لون» ← { u: الرابط، colors: [الألوان] }
+  : `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(String(url).split('#')[0])}" alt="${esc(alt)}" onerror="imgFail(this)">`;
+/* صور الخيارات (مثل شي إن): «رابط#c=لون|لون» من صور هالألوان، و«#v=1» صورة الخيار نفسه من شي إن
+   (للّون «#c=» أو الموديل «#m=» أو المقاس «#s=») ← { u: الرابط، colors، sizes، models، sku }. العلامة بعد # ما بتنرسل لسيرفر الصور. */
 const dec = x => { try { return decodeURIComponent(x); } catch (e) { return x; } };
-const imgTag = raw => { const [u, t] = String(raw || '').split('#c='); return { u, colors: t ? t.split('|').map(dec).filter(Boolean) : [] }; };
+const tagVal = v => String(v).replace(/[%|#]/g, encodeURIComponent);   // القيمة جوّا العلامة (‎#1 ← %231)
+const imgTag = raw => {
+  const [u, ...tags] = String(raw || '').split(/#(?=[csmv]=)/), o = { u, colors: [], sizes: [], models: [], sku: false };
+  tags.forEach(t => { if (t[0] === 'v') o.sku = true; else o[{ c: 'colors', s: 'sizes', m: 'models' }[t[0]]] = t.slice(2).split('|').map(dec).filter(Boolean); });
+  return o;
+};
+/* اسم كل لون من شي إن (كل لون/نقشة منتج مستقل باسمه): محفوظ بآخر الوصف كسطور «‖اللون‖الاسم»
+   ← { text: الوصف بدونها، titles: اللون ← اسمه } */
+const COLOR_LINE = /^\u2016([^\u2016\n]+)\u2016(.+)$/;
+function splitDesc(d) {
+  const titles = new Map(), text = [];
+  String(d || '').split('\n').forEach(line => { const m = COLOR_LINE.exec(line.trim()); if (m) titles.set(m[1].trim(), m[2].trim()); else text.push(line); });
+  return { text: text.join('\n').trim(), titles };
+}
 
 // وصف محفوظ من شي إن: بدون سعر شي إن وسياساتها، و«ليمار ستور» بدل شي إن (نفس منطق storeDesc في extract.js)
 function storeDesc(d) {
-  let s = String(d || '').replace(/[ \t]+/g, ' ').trim();
+  let s = splitDesc(d).text.replace(/[ \t]+/g, ' ').trim();
   if (!s) return '';
   if (/\|\s*SHEIN\b|Free\s+(shipping|returns)/i.test(s)) return '';
   s = s.replace(/I\s+(?:discovered|found)\s+(?:some\s+)?(?:amazing|great|awesome)\s+(?:products|items)\s+(?:on|at)\s+SHEIN(?:\.com)?\s*[,،]?\s*come\s+check\s+(?:them|it)\s+out\s*!?/gi,
