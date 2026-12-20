@@ -348,7 +348,7 @@ exports.handler = async (event) => {
 
     // المنتج المرجعي بالتوازي مع جلب النقشات (للتأكد إن الأسعار مش مضروبة)
     const isJod = src === 'shein' && data.ok && jo === true && data.price != null && String(data.currency || '').toUpperCase() === 'JOD';
-    const canaryP = isJod && q.media !== '1' ? canaryOk(extra, timeLeft) : null;   // media=1: الصور بس (اللوحة ما بتاخد الأسعار) ← بلا جلب إضافي
+    const canaryP = isJod ? canaryOk(extra, timeLeft) : null;
 
     // شي إن: كل خيار/نقشة بسعره ومخزونه
     if (src === 'shein' && data.ok && data.price != null && (data.skus || []).length) {
