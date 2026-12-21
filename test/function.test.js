@@ -135,7 +135,7 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
       return new Response(fix('temu-rawdata.html'), { status: 200 });
     };
     r = await call({ url: 'https://www.temu.com/womens-sweatshirt-g-601099512345678.html' });
-    ok('تيمو: ولا مرة بوت معاينة شي إن (Twitterbot)، وطلبات محدودة', seen.length >= 1 && seen.length <= 7 && !seen.includes('Twitterbot/1.0'), JSON.stringify(seen));
+    ok('تيمو: ولا مرة بوت معاينة شي إن (Twitterbot)، وطلبات محدودة', seen.length >= 1 && seen.length <= 8 && !seen.includes('Twitterbot/1.0'), JSON.stringify(seen));
   }
 
   console.log('\n[7] روابط المشاركة من تطبيق شي إن (صفحات حقيقية محفوظة) → صفحة المنتج الكاملة');
@@ -425,7 +425,7 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
     asked = []; plan = {};
     r = await call({ url: JO });
     eq('فشل: تيمو', [r.body.ok, r.body.reason], [false, 'temu']);
-    ok('ما تجاوزنا الطلبات (≤ 7)', asked.length <= 7, asked.length);
+    ok('ما تجاوزنا الطلبات (≤ 8)', asked.length <= 8, asked.length);
 
     // ز) رابط مشاركة من التطبيق ← التحويل لصفحة المنتج ← تيمو الأردن
     asked = []; plan = { 'https://temu.to/k/eAbC123': () => ({ html: GENERIC, url: 'https://www.temu.com/goods.html?_bg_fs=1&goods_id=605945207871639&refer_share_channel=copy_link' }), [PJO]: () => FULL };
@@ -440,6 +440,9 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
     eq('الرسالة', r.body.error, 'ما لقينا المنتج بتيمو الأردن — اكتب السعر يدويًا أو جرّب مرة تانية');
     ok('الاسم والصور من الموقع العام، بلا ألوان CSS', /^Phone Case/.test(r.body.title) && r.body.images.length > 3 && !r.body.colors.length, r.body.title);
     eq('الأردن (4 محاولات) قبل العام', asked.map(a => a[1] + (a[0].includes('/jo/') ? '@jo' : '@world')), ['bingm@jo', 'bing@jo', 'gbm@jo', 'gb@jo', 'bingm@world']);
+    asked = []; plan = { [PX('/x-g-606650823977589.html')]: ua => ua === 'bing' ? US_CASE : GENERIC };
+    r = await call({ url: 'https://www.temu.com/phone-case-g-606650823977589.html' });
+    eq('العام: bingbot موبايل ما زبط ← bingbot كمبيوتر ← notJo', [asked.filter(a => !a[0].includes('/jo/')).map(a => a[1]).join(' '), r.body.notJo, r.body.price], ['bingm bing', true, null]);
   }
 
   global.fetch = realFetch;

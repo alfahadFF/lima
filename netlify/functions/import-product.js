@@ -165,7 +165,7 @@ const TEMU_BOT = {
   view: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'
 };
 // [عبر البروكسي؟, الزاحف] بالترتيب — منوقف عند أول صفحة فيها المنتج (عادةً أول طلب)
-const TEMU_TRIES = { jo: [[1, 'bingm'], [1, 'bing'], [0, 'gbm'], [0, 'gb']], world: [[1, 'bingm'], [0, 'gb']] };
+const TEMU_TRIES = { jo: [[1, 'bingm'], [1, 'bing'], [0, 'gbm'], [0, 'gb']], world: [[1, 'bingm'], [1, 'bing'], [0, 'gb']] };
 const temuId = u => { const s = String(u || ''); return ((s.match(/(?:^|[\/-])g-(\d{6,})\.html/) || s.match(/[?&]goods_id=(\d{6,})/) || [])[1]) || ''; };
 // JSON-LD Product (السعر فيه بالدينار نفسه) — صفحة بدونه مرفوضة (الأرقام المدمجة بالصفحة بالفلس: 5330 = 5.33)
 function temuLd(html) {
