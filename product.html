@@ -47,6 +47,31 @@
   const sizes = uniq(V.map(v => v.size).filter(Boolean));
   const models = uniq(V.map(v => v.model).filter(Boolean));
   const modelName = (V.find(v => v.model) || {}).modelName || OPT3_NAME;
+  /* «علامة تجارية» (متل شي إن بالكفرات): موديلات من أكتر من شركة ← صف شركات (الكل، Apple، Samsung…) بيفلتر المقاسات.
+     شي إن ما بيعطي الشركة ← منعرفها من اسم الموديل (وترجمات شي إن العربية: «الحياة Y35» = vivo، «ممن لهم» = OPPO).
+     اسم فيه أكتر من شركة («انفينيكس هوت 40/سبارك 20») ← الشركة اللي اسمها أول. */
+  const BRANDS = [
+    ['Apple', /i\s?phone|\bipad|airpods|\bapple\b|\bxs\s?max\b|آيفون|ايفون|أيفون|آي فون|اي فون|آبل|أبل/i],
+    ['Samsung', /samsung|galaxy|سامسونج|سامسونغ|جالاكسي|غالاكسي|جلاكسي|جالكسي/i],
+    ['Xiaomi', /xiaomi|redmi|\bpoco|\bmi\s?\d|شاومي|ريدمي|بوكو/i],
+    ['Huawei', /huawei|\bmate\s?\d|\bnova\s?\d|\bp\d{2}\b|\bpura\b|هواوي/i],
+    ['Honor', /honor|هونر|هونور|أونر/i],
+    ['Oppo', /oppo|\breno\s?\d|\bfind\s?x|أوبو|اوبو|رينو|ممن لهم/i],
+    ['Vivo', /vivo|\biqoo|فيفو|(الحياة|انا اعيش|أنا أعيش)\s+[a-z]{1,2}\d/i],
+    ['Realme', /realme|\bnarzo|ريلمي/i],
+    ['Tecno', /tecno|\bcamon|\bspark\s?\d|\bpova|\bphantom|تكنو|تيكنو|سبارك/i],
+    ['Infinix', /infinix|\bhot\s?\d{1,2}|\bsmart\s?\d|انفينكس|إنفينكس|انفينيكس|إنفينيكس/i],
+    ['Motorola', /motorola|\bmoto\b|\bmoto\s?[a-z]\d|موتورولا/i],
+    ['Google', /google|\bpixel|جوجل|غوغل|بيكسل/i],
+    ['OnePlus', /one\s?plus|\bnord\b|ون بلس/i],
+    ['Nokia', /nokia|نوكيا/i],
+    ['Sony', /\bsony|xperia|سوني/i]
+  ];
+  const brandOf = s => { let best = null, at = Infinity; for (const [b, re] of BRANDS) { const m = re.exec(s); if (m && m.index < at) { best = b; at = m.index; } } return best; };
+  const sizeBrand = new Map(sizes.map(s => [s, brandOf(s)]));
+  let brands = BRANDS.map(b => b[0]).filter(b => sizes.some(s => sizeBrand.get(s) === b));
+  if (brands.length < 2) brands = [];   // شركة وحدة (أو مش موديلات جوالات) ← بلا صف
+  let brand = null;                     // null = الكل
   const KINDS = ['color', 'size', 'model'];
   const one = list => list.length === 1 ? list[0] : null;
   const sel = { color: one(colors), size: one(sizes), model: one(models) };
@@ -81,6 +106,12 @@
       `<button class="opt-b" data-${kind}="${esc(x)}" aria-pressed="${sel[kind] === x}" ${avail(kind, x) ? '' : 'disabled'}>${esc(x)}</button>`).join('')}</div></div>`;
   }
 
+  function brandRow() {
+    if (!brands.length) return '';
+    return `<div class="opt"><h4>علامة تجارية</h4><div class="opts">${[null, ...brands].map(b =>
+      `<button class="opt-b" data-brand="${esc(b || '')}" aria-pressed="${brand === b}">${esc(b || 'الكل')}</button>`).join('')}</div></div>`;
+  }
+
   function draw() {
     const v = current();
     const ready = !!(v && v.in_stock);
@@ -101,7 +132,8 @@
         <h1>${esc(title)}</h1>
         <p class="price"><bdi>${showPrice(price)}</bdi></p>
         ${group('اللون', 'color', colors)}
-        ${group('المقاس', 'size', sizes)}
+        ${brandRow()}
+        ${group('المقاس', 'size', brand ? sizes.filter(s => sizeBrand.get(s) === brand) : sizes)}
         ${group(modelName, 'model', models)}
         <p class="hint" role="status">${esc(msg)}</p>
         ${desc ? `<p class="desc">${esc(desc)}</p>` : ''}
@@ -135,6 +167,11 @@
         const m = root.querySelector('.gallery .main').getBoundingClientRect(), top = $('#hdr').getBoundingClientRect().bottom;
         if (m.bottom < top + m.height * 0.4) window.scrollBy({ top: m.top - top - 8, behavior: 'smooth' });
       }
+    }
+    else if (t.dataset.brand !== undefined) {
+      brand = t.dataset.brand || null;
+      if (brand && sel.size && sizeBrand.get(sel.size) !== brand) sel.size = null;   // المقاس المختار مش من هالشركة
+      draw();
     }
     else if (t.dataset.share !== undefined) share();
     else if (t.dataset.img !== undefined) { shown = +t.dataset.img; draw(); }

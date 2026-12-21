@@ -91,7 +91,7 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
   eq('سعر غلط ← 400', [r.status, r.body.error], [400, 'اكتب أعلى سعر بالدينار (مثلاً 2.5)']);
   asked = []; plan = { [PX + '/pdsearch/']: () => ({ html: '<html>challenge</html>', url: 'https://jo.shein.com/risk/challenge?captcha_type=909' }) };
   r = await call({ q: 'كفرات', max: '2.5' });
-  eq('تحقق بشري ← رسالة', [r.body.ok, r.body.error], [false, 'شي إن طلب تحقق هلق — جرّب بعد شوي']);
+  eq('تحقق بشري ← رسالة', [r.body.ok, r.body.error], [false, 'شي إن طلب تحقق حالياً — جرّب بعد شوي']);
   asked = []; plan = { [PX + '/pdsearch/']: () => ({ html: 'Google Translate error', status: 502 }) };
   r = await call({ q: 'كفرات', max: '2.5' });
   eq('البروكسي ما رد ← محاولتين بعدين رسالة', [r.body.ok, asked.length, r.body.error], [false, 2, 'ما وصلت قائمة المنتجات من شي إن — جرّب مرة تانية']);

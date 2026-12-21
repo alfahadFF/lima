@@ -309,7 +309,7 @@ async function canaryOk(extra, timeLeft) {
     return tenth(d.price);
   } catch (e) { return null; }
 }
-const BAD_PRICE = 'شي إن عم يعطي أسعار غلط هلق (من كترة الجلب ورا بعض) — استنى شوي وجرّب مرة تانية، أو اكتب السعر بالدينار من التطبيق';
+const BAD_PRICE = 'شي إن عم يعطي أسعار غلط حالياً (من كترة الجلب ورا بعض) — استنى شوي وجرّب مرة تانية، أو اكتب السعر بالدينار من التطبيق';
 
 // نقشات/ألوان شي إن: كل نقشة منتج مستقل (goods_id) بسعره — قائمتها في mainSaleAttribute.info بصفحة المنتج.
 // نأخذ القائمة التي تحتوي المنتج الحالي فقط (الصفحة فيها قوائم أخرى لمنتجات مقترحة).
@@ -452,15 +452,15 @@ exports.handler = async (event) => {
         const got = await temuById(tid, timeLeft);
         if (got) { page = got.page; kind = 'ok'; data = got.data; jo = got.jo; temuVia = got.via; }
         else {
-          // تيمو ما عطى صفحة المنتج هلق ← الاسم بس (بلا سعر — ولا مرة سعر من غير صفحة المنتج)
+          // تيمو ما عطى صفحة المنتج حالياً ← الاسم بس (بلا سعر — ولا مرة سعر من غير صفحة المنتج)
           const { title, gone } = await temuTitle(tid, timeLeft);
           if (gone) return reply(200, { ok: false, reason: 'temu', gone: true, source: src, url: TEMU + '/jo/x-g-' + tid + '.html',
             error: 'هالمنتج موقوف بتيمو (ما عاد بينباع) — جرّب منتج تاني', reasons: ['المنتج موقوف بتيمو'], hint: HINTS.empty });
           if (!title) return reply(200, { ok: false, blocked: true, reason: 'temu', source: src, url: TEMU + '/jo/x-g-' + tid + '.html',
-            error: 'تيمو ما رد هلق — جرّب مرة تانية بعد دقيقة', reasons: ['ما وصلت صفحة المنتج من تيمو'], hint: HINTS.empty });
+            error: 'تيمو ما رد حالياً — جرّب مرة تانية بعد دقيقة', reasons: ['ما وصلت صفحة المنتج من تيمو'], hint: HINTS.empty });
           return reply(200, { ok: true, partial: true, source: src, via: 'direct', url: TEMU + '/jo/x-g-' + tid + '.html', title, price: null, currency: null,
             images: [], colors: [], sizes: [], skus: [], categories: [], description: '', noOptions: true,
-            error: 'تيمو ما عطى السعر والصور هلق — جرّب مرة تانية بعد دقيقة' });
+            error: 'تيمو ما عطى السعر والصور حالياً — جرّب مرة تانية بعد دقيقة' });
         }
       }
     }

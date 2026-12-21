@@ -181,10 +181,10 @@
     // شي إن عم يعطي أسعار غلط (من كترة الجلب) ← منبطّئ، منستنى ومنعيد، وإذا لسا ← منوقف (ولا منتج بسعر غلط)
     if (j.ok && j.badPrice) onBad();
     for (let k = 0; j.ok && j.badPrice && k < T.pause.length && !stopAsked; k++) {
-      await wait(T.pause[k], s => 'شي إن عم يعطي أسعار غلط هلق (من كترة الجلب) — منستنى ' + s + ' ثانية ومنكمّل أبطأ…');
+      await wait(T.pause[k], s => 'شي إن عم يعطي أسعار غلط حالياً (من كترة الجلب) — منستنى ' + s + ' ثانية ومنكمّل أبطأ…');
       if (!stopAsked) j = await fetchImport(it.url);
     }
-    if (j.ok && j.badPrice) throw Object.assign(new Error('شي إن عم يعطي أسعار غلط هلق'), { stop: true, bad: true });
+    if (j.ok && j.badPrice) throw Object.assign(new Error('شي إن عم يعطي أسعار غلط حالياً'), { stop: true, bad: true });
     if (j.error === 'سجّل الدخول أولاً') throw Object.assign(new Error(j.error), { stop: true });
     if (j.ok && j.notJo) throw new Error('مش موجود بشي إن الأردن');
     if (!j.ok || j.price == null) throw new Error('ما انجلب');
@@ -257,7 +257,7 @@
         if (e.dup) { dup++; mark(it.id, 'have', 'موجود بالمتجر'); continue; }
         failed++; mark(it.id, 'fail', '✗ ' + (e.message || 'فشل'));
         if (e.stop) {
-          end = e.bad ? 'شي إن عم يعطي أسعار غلط هلق (من كترة الجلب) — وقفنا. الباقي لسا مختار — اضغط استيراد بعد شوي وبيكمّل' : e.message;
+          end = e.bad ? 'شي إن عم يعطي أسعار غلط حالياً (من كترة الجلب) — وقفنا. الباقي لسا مختار — اضغط استيراد بعد شوي وبيكمّل' : e.message;
           break;
         }
       }

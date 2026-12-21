@@ -168,7 +168,7 @@ exports.handler = async (event) => {
         const res = await timedFetch(url, { headers: { 'User-Agent': UA_PREVIEW, 'Accept': 'text/html,*/*;q=0.8', 'Accept-Language': 'ar,en;q=0.5', 'Cookie': 'currency=JOD' } }, Math.min(6500, left() - 300));
         const body = await res.text();
         if (res.ok && body.includes('var gbRawData')) html = body;
-        else if (/\/risk\/challenge|captcha_type/i.test(body.slice(0, 20000)) || /\/risk\/challenge/.test(res.url || '')) return reply(200, { ok: false, error: 'شي إن طلب تحقق هلق — جرّب بعد شوي' });
+        else if (/\/risk\/challenge|captcha_type/i.test(body.slice(0, 20000)) || /\/risk\/challenge/.test(res.url || '')) return reply(200, { ok: false, error: 'شي إن طلب تحقق حالياً — جرّب بعد شوي' });
         netErr = null;
       } catch (e) { netErr = e; }
     }

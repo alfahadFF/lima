@@ -382,7 +382,7 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
     eq('المقاسات', r.body.sizes, ['0XL', '1XL', '2XL', '3XL', '4XL', '5XL']);
     eq('كل خيار (60) بلونه ومقاسه', [r.body.skus.length, r.body.skus[0].color, r.body.skus[0].size, r.body.skus[1].color], [60, 'ليمون أصفر', '0XL', 'فضاء رمادي']);
     eq('سعر كل خيار بالدينار (من الفلس بمعايرة «5.33 د.أ.»)', [...new Set(r.body.skus.map(v => v.price))].sort(), [5.33, 5.88, 5.93, 5.98, 6.08, 6.49, 6.79, 6.94]);
-    eq('المخزون متل تيمو (كلو نافد هلق)', r.body.skus.filter(v => v.inStock).length, 0);
+    eq('المخزون متل تيمو (كلو نافد حالياً)', r.body.skus.filter(v => v.inStock).length, 0);
     eq('صور كل لون (10 × 5) + صور المنتج (10)', [Object.keys(r.body.colorGallery).length, r.body.colorGallery['أسود'].length, r.body.colorImages['أسود'] === r.body.colorGallery['أسود'][0], r.body.images.length], [10, 5, true, 10]);
     eq('ولا ألوان CSS «#000000» من الصفحة', r.body.colors.some(c => /^#/.test(c)), false);
     eq('التصنيف (بلا TEMU) والوصف', [r.body.categories.map(n => n.name).join(' › '), r.body.description], ['ملابس نسائية بمقاسات كبيرة › قمصان رياضية بمقاس كبير', 'الخامة: ألياف البوليستر (البوليستر)\nالنقشة: أنماط هندسية']);

@@ -636,14 +636,17 @@ async function oneGo() {
       const get = () => fetch('/.netlify/functions/import-product?url=' + encodeURIComponent(link.url), { headers: { Authorization: 'Bearer ' + session.access_token } })
         .then(r => r.json()).catch(() => ({}));
       let j = await get();
-      // شي إن عطى أسعار مضروبة (من كترة الجلب) ← محاولة تانية بعد شوي، وإذا لسا ← بلا سعر مع رسالة (ما منحط سعر غلط)
-      if (j.ok && j.badPrice) {
-        msg.textContent = 'أسعار شي إن مش مظبوطة هلق — منجرب مرة تانية…';
-        await new Promise(res => setTimeout(res, 4000));
+      // شي إن ما رد حالياً (بطء أو حظر مؤقت بعد جلب كتير)، أو ما وصلت صفحة الأردن، أو عطى أسعار مضروبة
+      // ← منعيد المحاولة لحاله قبل ما نطلب أي شي يدوي. وإذا لسا ← نفس الرسالة متل قبل (وما منحط سعر غلط)
+      const shaky = x => !x.ok || ((x.badPrice || x.notJo) && x.price == null);
+      const waits = window.PASTE_RETRY || [3000, 6000];
+      for (let k = 0; link.source === 'shein' && k < waits.length && shaky(j); k++) {
+        msg.textContent = (j.ok && j.badPrice ? 'أسعار شي إن مش مظبوطة حالياً' : 'شي إن ما رد') + ' — منجرب مرة تانية…';
+        await new Promise(res => setTimeout(res, waits[k]));
         const j2 = await get();
-        if (j2.ok) j = j2;
+        if (j2.ok && (!j.ok || !shaky(j2))) j = j2;
       }
-      // تيمو ما رد هلق (بيحظر شوي) ← محاولة تانية بعد شوي قبل ما نطلب شي يدوي
+      // تيمو ما رد حالياً (بيحظر شوي) ← محاولة تانية بعد شوي قبل ما نطلب شي يدوي
       if (link.source === 'temu' && !j.gone && (!j.ok || (j.price == null && !j.notJo))) {
         msg.textContent = 'تيمو ما رد — منجرب مرة تانية…';
         await new Promise(res => setTimeout(res, 2500));
@@ -655,7 +658,7 @@ async function oneGo() {
         msg.textContent = j.partial ? ((j.notJo || j.badPrice || (j.source === 'temu' && j.error)) ? j.error : 'جلب جزئي — أكمل الناقص يدويًا.') : 'تم الجلب ✓';
         return;
       }
-      // تيمو ما رد هلق / المنتج موقوف ← الرسالة متل ما هي (مش «عبّي يدوي»)
+      // تيمو ما رد حالياً / المنتج موقوف ← الرسالة متل ما هي (مش «عبّي يدوي»)
       if (link.source === 'temu' && j.reason === 'temu' && j.error) { msg.textContent = j.error; return; }
       // فشل → نطلب خطوة واحدة فقط: انسخ نص الصفحة
       const host = link.source === 'shein' ? 'شي إن' : link.source === 'temu' ? 'تيمو' : 'الموقع';
@@ -833,7 +836,7 @@ async function refreshOne(p) {
   let j = await fetchImport(p.source_url);
   if (!j.ok || partial(j) || j.notJo || j.badPrice) j = await fetchImport(p.source_url);   // محاولة ثانية
   // أسعار مضروبة من شي إن (من كترة الجلب) ← ما منلمس المنتج، ومنوقف التحديث كله (كل اللي بعده رح يجي غلط)
-  if (j.ok && j.badPrice) throw Object.assign(new Error('شي إن عم يعطي أسعار غلط هلق'), { stop: true });
+  if (j.ok && j.badPrice) throw Object.assign(new Error('شي إن عم يعطي أسعار غلط حالياً'), { stop: true });
   if (j.ok && j.notJo) throw new Error('مش موجود بشي إن الأردن');
   if (!j.ok || j.price == null) throw new Error('ما انجلب');
   if (partial(j)) throw new Error('نقشات ناقصة');
@@ -882,7 +885,7 @@ $('#refresh').addEventListener('click', async () => {
   btn.disabled = false;
   await loadCats(); await loadProducts();
   msg.textContent = stop
-    ? 'تم تحديث ' + done + ' — ووقفنا عند ' + stop.code + ': شي إن عم يعطي أسعار غلط هلق (من كترة الجلب). المنتجات الباقية ما انلمست — استنى شوي واضغط الزر مرة تانية بيكمّل من هون.'
+    ? 'تم تحديث ' + done + ' — ووقفنا عند ' + stop.code + ': شي إن عم يعطي أسعار غلط حالياً (من كترة الجلب). المنتجات الباقية ما انلمست — استنى شوي واضغط الزر مرة تانية بيكمّل من هون.'
       + (bad.length ? ' ما تحدّث: ' + bad.join('، ') : '')
     : 'تم تحديث ' + (list.length - bad.length) + ' من ' + list.length + (bad.length ? ' — ما تحدّث: ' + bad.join('، ') : ' ✓');
   toast(msg.textContent);
