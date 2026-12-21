@@ -158,15 +158,17 @@ textarea.in{min-height:96px;resize:vertical}
 /* admin */
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:18px;margin:12px 0}
 .tabs{display:flex;gap:8px;flex-wrap:wrap;padding:14px 0 0}
-.prow{display:grid;grid-template-columns:56px 1fr;gap:12px;align-items:start;padding:12px 0;border-bottom:1px solid var(--line)}
+.prow{display:grid;grid-template-columns:56px minmax(0,1fr);gap:12px;align-items:start;padding:12px 0;border-bottom:1px solid var(--line)}
 .prow img{width:56px;height:72px;object-fit:cover;border-radius:10px}
 .prow .noimg{width:56px;height:72px;border-radius:10px;background:var(--blush-soft)}
 .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .pill{display:inline-block;padding:1px 10px;border-radius:999px;background:var(--blush-soft);font-size:.82rem}
 .two{display:grid;gap:12px}
 @media(min-width:640px){.two{grid-template-columns:1fr 1fr}}
-.vrow{display:grid;grid-template-columns:1fr 110px auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px dashed var(--line)}
+.vrow{display:grid;grid-template-columns:minmax(0,1fr) 110px auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px dashed var(--line)}
 .chk{display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+/* شاشة الإدارة: أسماء طويلة فيها كلمات بلا فراغات (A04e/12/A13/…) كانت تعرّض الصفحة أكتر من الشاشة ← بتنكسر لسطر جديد وقت اللزوم */
+.prow>div,.vrow>span{min-width:0;overflow-wrap:anywhere;word-break:break-word}
 .crow{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
 details.import{margin:0 0 16px;padding:12px 14px;border:1px dashed var(--gold-soft);border-radius:12px}
 details.import summary{cursor:pointer;font-weight:600}
