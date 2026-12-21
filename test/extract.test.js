@@ -350,5 +350,22 @@ console.log('\n[S] صورة كل خيار من شي إن (skuImages): المود
   eq('الأسعار ما تأثرت', g.skus.map(v => v.price), fromHtml(fix('shein-retail.html'), '').skus.map(v => v.price));
 }
 
+console.log('\n[T] تيمو: صفحة زاحف محركات البحث (JSON-LD) + روابط المشاركة');
+{
+  const E = require('../extract.js');
+  eq('temu.to = تيمو (رابط مشاركة التطبيق)', E.sourceOf('https://temu.to/k/eAbC123'), 'temu');
+  eq('cleanUrl من نص المشاركة', cleanUrl('شوف هالمنتج https://temu.to/k/eAbC123 🔥'), { url: 'https://temu.to/k/eAbC123', source: 'temu' });
+  const d = fromHtml(fix('temu-jo-shirt.html'), 'https://www.temu.com/jo/x-g-605945207871639.html');
+  ok('تيمو الأردن: الاسم بالعربي', /^تي شيرتات نسائية بأكمام قصيرة/.test(d.title), d.title);
+  eq('السعر بالدينار', [d.price, d.currency], [5.33, 'JOD']);
+  eq('نافد ← الخيار الوحيد مش متوفر', d.skus.map(v => v.inStock), [false]);
+  eq('التصنيف بلا «TEMU» (اسم الموقع)', d.categories.map(n => n.name), ['ملابس نسائية بمقاسات كبيرة', 'قمصان رياضية بمقاس كبير']);
+  eq('مسار التصنيف من الرئيسي', d.categories[1].path, [d.categories[0].id, d.categories[1].id]);
+  ok('12 صورة من تيمو', d.images.length === 12 && d.images.every(u => /^https:\/\/img\.kwcdn\.com\//.test(u)), d.images.length);
+  const us = fromHtml(fix('temu-us-case.html'), 'https://www.temu.com/x-g-606650823977589.html');
+  eq('الموقع العام: التصنيف بلا TEMU', us.categories.map(n => n.name), ['Cell Phones & Accessories', 'Cases, Holsters & Sleeves']);
+  eq('الموقع العام: السعر بالدولار', [us.price, us.currency], [3.01, 'USD']);
+}
+
 console.log('\n' + (fail ? '❌ فشل ' + fail + ' / نجح ' + pass : '✅ كل الاختبارات ناجحة (' + pass + ')'));
 process.exit(fail ? 1 : 0);

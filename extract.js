@@ -20,7 +20,7 @@
   function sourceOf(url) {
     const h = hostOf(url);
     if (/(^|\.)shein\.[a-z.]+$/.test(h)) return 'shein';
-    if (/(^|\.)temu\.com$/.test(h)) return 'temu';
+    if (/(^|\.)temu\.(com|to)$/.test(h)) return 'temu';   // temu.to = روابط المشاركة من التطبيق
     if (/(^|\.)aliexpress\.[a-z.]+$/.test(h)) return 'aliexpress';
     if (/(^|\.)1688\.com$/.test(h)) return '1688';
     if (/(^|\.)taobao\.[a-z.]+$/.test(h)) return 'taobao';
@@ -458,7 +458,7 @@
         const item = it.item && typeof it.item === 'object' ? it.item : {};
         return { name: catName(it.name || item.name), u: String(typeof it.item === 'string' ? it.item : item['@id'] || item.url || '') };
       }).filter((x) => x.name);
-      if (items.length && /^(home|homepage|الرئيسية|الصفحة الرئيسية|start)$/i.test(items[0].name)) items.shift();
+      if (items.length && /^(home|homepage|الرئيسية|الصفحة الرئيسية|start|temu|تيمو)$/i.test(items[0].name)) items.shift();   // اسم الموقع مش تصنيف
       const t = String(title || '').toLowerCase();
       if (items.length && (items[items.length - 1].name.toLowerCase() === t || (url && items[items.length - 1].u === url))) items.pop();
       const ids = [];
@@ -828,5 +828,5 @@
     return { url: u.origin + u.pathname + (u.search ? '?' + u.searchParams.toString() : ''), source: sourceOf(u.href) };
   }
 
-  return { fromHtml, fromText, fromShare, cleanUrl, route, sourceOf, tidyTitle, tidyImage, storeDesc, categoryPath, version: '1.12.0' };
+  return { fromHtml, fromText, fromShare, cleanUrl, route, sourceOf, tidyTitle, tidyImage, storeDesc, categoryPath, version: '1.13.0' };
 }));

@@ -350,6 +350,60 @@ const call = (qs, headers = { authorization: 'Bearer tok' }) =>
     eq('نقشة وحدة ← بلا صور/أسماء ألوان', [r.body.colorGallery, r.body.colorTitles], [undefined, undefined]);
   }
 
+  console.log('\n[12] تيمو: نفس مبدأ شي إن — تيمو الأردن (زاحف محركات البحث)');
+  {
+    const JO_SHIRT = fix('temu-jo-shirt.html'), US_CASE = fix('temu-us-case.html');
+    const GENERIC = '<!DOCTYPE html><html lang="ar"><head><title>Temu</title></head><body>' + 'x'.repeat(2000) + '</body></html>';
+    const HEADBOARD = '<html><head><title>headboard backrest cushion - Temu</title><meta property="og:title" content="Headboard Backrest Cushion"><meta name="description" content="Adjustable memory foam cushion for bed."></head><body>' + 'x'.repeat(600) + '</body></html>';
+    let asked = [], plan = {};
+    global.fetch = async (url, opts) => {
+      const u = String(url), ua = ((opts || {}).headers || {})['User-Agent'] || '';
+      if (u.includes('/auth/v1/user')) return new Response('{}', { status: 200 });
+      asked.push([u, /bingbot/.test(ua) ? 'bing' : /Nexus 5X/.test(ua) ? 'gbm' : /Googlebot/.test(ua) ? 'gb' : 'chrome']);
+      const f = plan[u], out = f ? f(ua) : GENERIC;
+      const res = new Response(typeof out === 'string' ? out : out.html, { status: 200, headers: { 'content-type': 'text/html' } });
+      if (out && out.url) Object.defineProperty(res, 'url', { value: out.url });   // تحويل (رابط مشاركة)
+      return res;
+    };
+    const JO = 'https://www.temu.com/jo/x-g-605945207871639.html';
+
+    // أ) رابط تيمو عادي (أي بلد/اسم) ← تيمو الأردن؛ زاحف غوغل عطى صفحة عامة ← بينغ
+    plan = { [JO]: ua => /Nexus 5X/.test(ua) ? GENERIC : JO_SHIRT };
+    let r = await call({ url: 'https://www.temu.com/plus-size-womens-short-sleeve-t-shirts-g-605945207871639.html?_x_ads=1&refer_page_name=goods' });
+    eq('ok', r.body.ok, true);
+    eq('المصدر تيمو', r.body.source, 'temu');
+    eq('صفحة المنتج بتيمو الأردن: زاحف غوغل ثم بينغ', asked.filter(a => a[0] === JO).map(a => a[1]), ['gbm', 'bing']);
+    ok('الاسم بالعربي (من تيمو الأردن)', /^تي شيرتات نسائية/.test(r.body.title), r.body.title);
+    eq('السعر بالدينار (اللوحة بتحوّله للدولار متل شي إن)', [r.body.price, r.body.currency], [5.33, 'JOD']);
+    eq('الرابط المحفوظ: تيمو الأردن', r.body.url, JO);
+    eq('الوصف: تفاصيل المنتج بدل «بأقل سعر في Temu»', r.body.description, 'الخامة: ألياف البوليستر (البوليستر)\nالنقشة: أنماط هندسية');
+    eq('12 صورة', r.body.images.length, 12);
+    eq('التصنيف (بلا TEMU)', r.body.categories.map(n => n.name), ['ملابس نسائية بمقاسات كبيرة', 'قمصان رياضية بمقاس كبير']);
+    eq('نافد بتيمو ← مش متوفر', r.body.skus.map(v => v.inStock), [false]);
+    eq('مش جزئي (الخيارات تيمو ما بيعطيها أصلاً)', [r.body.partial, r.body.error], [undefined, undefined]);
+
+    // ب) رابط مشاركة من التطبيق (temu.to) ← التحويل لصفحة المنتج ← تيمو الأردن
+    asked = []; plan = { 'https://temu.to/k/eAbC123': () => ({ html: GENERIC, url: 'https://www.temu.com/jo/goods.html?goods_id=605945207871639&_x_share=1' }), [JO]: () => JO_SHIRT };
+    r = await call({ url: 'شوف هالمنتج https://temu.to/k/eAbC123' });
+    eq('رابط المشاركة ← نفس المنتج', [r.body.ok, r.body.price, r.body.url], [true, 5.33, JO]);
+    eq('أول طلب رابط المشاركة، بعدين تيمو الأردن', asked.map(a => a[0]).slice(0, 2), ['https://temu.to/k/eAbC123', JO]);
+
+    // ج) المنتج مش بتيمو الأردن ← الموقع العام: اسم وصور بلا سعر + رسالة (متل شي إن)
+    asked = []; plan = { 'https://www.temu.com/x-g-606650823977589.html': () => US_CASE };
+    r = await call({ url: 'https://www.temu.com/phone-case-g-606650823977589.html' });
+    eq('بلا سعر + notJo + جزئي', [r.body.ok, r.body.price, r.body.notJo, r.body.partial], [true, null, true, true]);
+    eq('الرسالة', r.body.error, 'ما لقينا المنتج بتيمو الأردن — اكتب السعر يدويًا أو جرّب مرة تانية');
+    ok('الاسم والصور من الموقع العام', /^Phone Case/.test(r.body.title) && r.body.images.length > 3, r.body.title);
+    eq('جرّب الأردن بالزواحف التلاتة قبل', asked.filter(a => a[0].includes('/jo/x-g-606650823977589')).map(a => a[1]), ['gbm', 'bing', 'gb']);
+
+    // د) تيمو ما عطى صفحة المنتج لولا زاحف ← متل قبل (الجلب العادي، جزئي)
+    asked = []; plan = { 'https://www.temu.com/g-607200982472092.html': () => HEADBOARD };
+    r = await call({ url: 'https://www.temu.com/g-607200982472092.html' });
+    eq('جزئي بلا سعر', [r.body.ok, r.body.partial, r.body.price, r.body.notJo], [true, true, null, undefined]);
+    ok('يذكر نقص السعر', /السعر/.test(r.body.error || ''), r.body.error);
+    eq('جرّب تيمو الأردن والعام قبل الجلب العادي', asked.map(a => a[1]), ['gbm', 'bing', 'gb', 'gbm', 'bing', 'gb', 'chrome']);
+  }
+
   global.fetch = realFetch;
   console.log('\n' + (fail ? '❌ فشل ' + fail + ' / نجح ' + pass : '✅ كل الاختبارات ناجحة (' + pass + ')'));
   process.exit(fail ? 1 : 0);

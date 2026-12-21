@@ -148,6 +148,47 @@ async function sheinById(id, extra, timeLeft) {
   return other ? Object.assign(other, { jo: false }) : null;
 }
 
+/* ---------- تيمو: نفس مبدأ شي إن — تيمو الأردن (بالعربي والدينار) ----------
+   تيمو بيعطي صفحة المنتج كاملة لزواحف محركات البحث (غوغل/بينغ): الاسم، السعر، كل الصور، المخزون، التصنيف.
+   الألوان والمقاسات تيمو بيحمّلها بالجافاسكربت بطلبات محمية ← ما بتنجاب (الأدمن بيكتبها إذا المنتج فيه خيارات).
+   المنتج مش بتيمو الأردن ← الموقع العام (اسم وصور بلا سعر، متل شي إن). */
+const TEMU = 'https://www.temu.com';
+const TEMU_UAS = [
+  'Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.204 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+  'Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)',
+  'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'];
+const temuId = u => { const s = String(u || ''); return ((s.match(/(?:^|[\/-])g-(\d{6,})\.html/) || s.match(/[?&]goods_id=(\d{6,})/) || [])[1]) || ''; };
+async function temuById(id, timeLeft) {
+  const get = async (site) => {
+    for (const ua of TEMU_UAS) {   // زاحف ورا زاحف (تيمو أحيانًا بيرد صفحة عامة لواحد منهم)
+      if (timeLeft() < 1200) return null;
+      try {
+        const p = await fetchPage(TEMU + site + '/x-g-' + id + '.html', ua, Math.min(timeLeft() - 300, 4000), { 'Accept-Language': 'ar,en;q=0.5' });
+        if (p.status >= 400 || classify(p.html, p.finalUrl) !== 'ok') continue;
+        const d = fromHtml(p.html, p.finalUrl);
+        if (d.ok && d.title && d.price != null) return { page: p, data: d };
+      } catch (e) {}
+    }
+    return null;
+  };
+  const jo = await get('/jo');
+  if (jo) return Object.assign(jo, { jo: true });
+  const other = await get('');
+  return other ? Object.assign(other, { jo: false }) : null;
+}
+// وصف المنتج: تفاصيله (الخامة/النقشة) — وصف تيمو نفسه هو الاسم + «بأقل سعر في Temu» (اسم الموقع ما بيظهر للزباين)
+function temuDetails(html) {
+  for (const m of String(html || '').matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/g)) {
+    let d; try { d = JSON.parse(m[1]); } catch (e) { continue; }
+    if (!d || d['@type'] !== 'Product') continue;
+    const lines = [];
+    const add = (label, v) => { v = unent(Array.isArray(v) ? v.join('، ') : v || '').replace(/\s+/g, ' ').trim(); if (v && v.length <= 120 && !/temu|تيمو/i.test(v)) lines.push(label + ': ' + v); };
+    add('الخامة', d.material); add('النقشة', d.pattern);
+    return lines.join('\n');
+  }
+  return '';
+}
+
 // حماية من «الأسعار المضروبة»: لما شي إن يشك إن السيرفر بوت (جلب كتير ورا بعض) بيعطيه أسعار مضروبة ×2–4 بدل الحقيقية
 // (صار بـ 12-19: نفس الصندل 3.80 د.أ ← 10.56). أسعار شي إن الأردن الحقيقية بالدينار دايمًا مضاعفات 0.1 (1.20، 3.80، 4.70…)
 // والمضروبة لا (4.46، 10.56…) ← منفحص كل أسعار المنتج + منتج مرجعي (قلادة 20832643) بنفس اللحظة.
@@ -292,6 +333,23 @@ exports.handler = async (event) => {
       if (got) { page = got.page; kind = 'ok'; data = got.data; jo = got.jo; }
     }
 
+    // تيمو: رقم المنتج (من الرابط، أو رابط المشاركة بعد التحويل) ← صفحته بتيمو الأردن مباشرة
+    let tid = '';
+    if (src === 'temu') {
+      tid = temuId(cleaned.url);
+      if (!tid) {
+        try {
+          const p = await fetchPage(cleaned.url, UA, Math.min(timeLeft(), 5000));
+          const tag = re => (String(p.html).match(re) || [])[1];
+          tid = temuId(p.finalUrl) || temuId(tag(/<link[^>]+rel="canonical"[^>]+href="([^"]+)"/i)) || temuId(tag(/property="og:url"[^>]+content="([^"]+)"/i));
+        } catch (e) {}
+      }
+      if (tid) {
+        const got = await temuById(tid, timeLeft);
+        if (got) { page = got.page; kind = 'ok'; data = got.data; jo = got.jo; }
+      }
+    }
+
     for (const ua of page ? [] : uas) {
       try {
         const p = await fetchPage(cleaned.url, ua, left(), extra);
@@ -338,9 +396,14 @@ exports.handler = async (event) => {
     data = data || fromHtml(page.html, page.finalUrl);
     data.via = 'direct';
     data.source = src;
+    if (src === 'temu' && tid && jo != null) {
+      data.url = TEMU + (jo ? '/jo' : '') + '/x-g-' + tid + '.html';
+      data.description = temuDetails(page.html);
+      data.notes = (data.notes || []).filter(n => !/الخيارات/.test(n));
+    }
 
     // السعر من شي إن الأردن فقط: صفحة من موقع تاني ← بدون سعر (ولا أسعار خيارات)، والأدمن بيكتبه أو بيعيد المحاولة
-    if (src === 'shein' && data.ok && jo !== true) {
+    if (((src === 'shein' && jo !== true) || (src === 'temu' && jo === false)) && data.ok) {
       data.price = null;
       data.skus = (data.skus || []).map(v => Object.assign({}, v, { price: null }));
       data.notJo = true;
@@ -392,10 +455,10 @@ exports.handler = async (event) => {
     const missing = [];
     if (data.price == null) missing.push('السعر');
     if (!data.images.length) missing.push('الصور');
-    if (!data.colors.length && !data.sizes.length) missing.push('الخيارات');
+    if (!data.colors.length && !data.sizes.length && src !== 'temu') missing.push('الخيارات');   // تيمو ما بيعطي الخيارات أصلاً
     if (missing.length) {
       data.partial = true;
-      data.error = data.badPrice ? BAD_PRICE : data.notJo ? 'ما لقينا المنتج بشي إن الأردن — اكتب السعر يدويًا أو جرّب مرة تانية'
+      data.error = data.badPrice ? BAD_PRICE : data.notJo ? 'ما لقينا المنتج ب' + (src === 'temu' ? 'تيمو' : 'شي إن') + ' الأردن — اكتب السعر يدويًا أو جرّب مرة تانية'
         : 'استخراج جزئي — ناقص: ' + missing.join('، ');
       data.hint = HINTS.partial;
     }

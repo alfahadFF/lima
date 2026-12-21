@@ -536,6 +536,7 @@ function previewImport(j) {
     <div class="muted">الألوان: ${(j.colors || []).length ? esc(j.colors.join('، ')) : '<span style="color:var(--bad)">✗</span>'}</div>
     ${(j.models || []).length ? `<div class="muted">${esc(j.modelName || OPT3_NAME)}: ${j.models.map(x => '<bdi>' + esc(x) + '</bdi>').join('، ')}</div>` : ''}
     ${(j.soldOut || []).length ? `<div class="muted">نافد: ${esc(j.soldOut.join('، '))}</div>` : ''}
+    ${j.source === 'temu' && !(j.colors || []).length && !(j.sizes || []).length ? '<div class="muted">الألوان والمقاسات: تيمو ما بيعطيها — اكتبها يدويًا تحت إذا المنتج فيه خيارات.</div>' : ''}
     ${(j.skus || []).some(v => Math.abs(v.price - j.price) > 0.005) ? `<div class="muted">سعر كل خيار (شي إن): ${j.skus.slice(0, 24).map(v =>
       ([v.color, v.size, v.model].filter(Boolean).map(x => '<bdi>' + esc(x) + '</bdi>').join(' / ') || '—') + ' <bdi>' + esc(v.price) + '</bdi>' + (v.inStock ? '' : ' (نافد)')).join('، ')}</div>` : ''}
     ${j.patterns && j.patterns.priced < j.patterns.total ? `<div class="muted" style="color:var(--bad)">${j.patterns.total - j.patterns.priced} نقشة ما وصلت صفحتها — ما انضافت</div>` : ''}
