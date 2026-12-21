@@ -536,8 +536,8 @@ function previewImport(j) {
     <div class="muted">الألوان: ${(j.colors || []).length ? esc(j.colors.join('، ')) : '<span style="color:var(--bad)">✗</span>'}</div>
     ${(j.models || []).length ? `<div class="muted">${esc(j.modelName || OPT3_NAME)}: ${j.models.map(x => '<bdi>' + esc(x) + '</bdi>').join('، ')}</div>` : ''}
     ${(j.soldOut || []).length ? `<div class="muted">نافد: ${esc(j.soldOut.join('، '))}</div>` : ''}
-    ${j.source === 'temu' && !(j.colors || []).length && !(j.sizes || []).length ? '<div class="muted">الألوان والمقاسات: تيمو ما بيعطيها — اكتبها يدويًا تحت إذا المنتج فيه خيارات.</div>' : ''}
-    ${(j.skus || []).some(v => Math.abs(v.price - j.price) > 0.005) ? `<div class="muted">سعر كل خيار (شي إن): ${j.skus.slice(0, 24).map(v =>
+    ${j.source === 'temu' && j.noOptions && j.price != null ? '<div class="muted">تيمو ما عطى الألوان والمقاسات لهالمنتج — إذا إلو خيارات اكتبها يدويًا تحت.</div>' : ''}
+    ${(j.skus || []).some(v => v.price != null && Math.abs(v.price - j.price) > 0.005) ? `<div class="muted">سعر كل خيار (${j.source === 'temu' ? 'تيمو' : 'شي إن'}): ${j.skus.slice(0, 24).map(v =>
       ([v.color, v.size, v.model].filter(Boolean).map(x => '<bdi>' + esc(x) + '</bdi>').join(' / ') || '—') + ' <bdi>' + esc(v.price) + '</bdi>' + (v.inStock ? '' : ' (نافد)')).join('، ')}</div>` : ''}
     ${j.patterns && j.patterns.priced < j.patterns.total ? `<div class="muted" style="color:var(--bad)">${j.patterns.total - j.patterns.priced} نقشة ما وصلت صفحتها — ما انضافت</div>` : ''}
   </div>`;
@@ -593,11 +593,20 @@ async function oneGo() {
         const j2 = await get();
         if (j2.ok) j = j2;
       }
+      // تيمو ما رد هلق (بيحظر شوي) ← محاولة تانية بعد شوي قبل ما نطلب شي يدوي
+      if (link.source === 'temu' && !j.gone && (!j.ok || (j.price == null && !j.notJo))) {
+        msg.textContent = 'تيمو ما رد — منجرب مرة تانية…';
+        await new Promise(res => setTimeout(res, 2500));
+        const j2 = await get();
+        if (j2.ok && (!j.ok || j2.price != null)) j = j2;
+      }
       if (j.ok) {
         previewImport(j); applyImport(j);
-        msg.textContent = j.partial ? ((j.notJo || j.badPrice) ? j.error : 'جلب جزئي — أكمل الناقص يدويًا.') : 'تم الجلب ✓';
+        msg.textContent = j.partial ? ((j.notJo || j.badPrice || (j.source === 'temu' && j.error)) ? j.error : 'جلب جزئي — أكمل الناقص يدويًا.') : 'تم الجلب ✓';
         return;
       }
+      // تيمو ما رد هلق / المنتج موقوف ← الرسالة متل ما هي (مش «عبّي يدوي»)
+      if (link.source === 'temu' && j.reason === 'temu' && j.error) { msg.textContent = j.error; return; }
       // فشل → نطلب خطوة واحدة فقط: انسخ نص الصفحة
       const host = link.source === 'shein' ? 'شي إن' : link.source === 'temu' ? 'تيمو' : 'الموقع';
       msg.innerHTML = '<b>' + host + ' ما يسمح بالجلب التلقائي.</b> الرابط والاسم جاهزين فوق — تكمّل السعر والصور، أو انسخ نص الصفحة لتعبئة الكل:';

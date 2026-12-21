@@ -149,24 +149,42 @@ async function sheinById(id, extra, timeLeft) {
 }
 
 /* ---------- تيمو: نفس مبدأ شي إن — تيمو الأردن (بالعربي والدينار) ----------
-   تيمو بيعطي صفحة المنتج كاملة لزواحف محركات البحث (غوغل/بينغ): الاسم، السعر، كل الصور، المخزون، التصنيف.
-   الألوان والمقاسات تيمو بيحمّلها بالجافاسكربت بطلبات محمية ← ما بتنجاب (الأدمن بيكتبها إذا المنتج فيه خيارات).
+   صفحة المنتج الكاملة (JSON-LD: الاسم، السعر، الصور، المخزون، التصنيف) تيمو بيعطيها لزواحف محركات البحث بس،
+   وبيحظر عنوان السيرفر بعد كم طلب (حتى صفحة المتصفح بتصير فاضية بلا اسم).
+   ← منطلبها عبر بروكسي ترجمة غوغل (الطلب بيوصل تيمو من عناوين غوغل — ما بتنحظر)، وإذا ما زبط ← مباشرة من السيرفر.
+   الخيارات (لون/مقاس/سعر ومخزون كل خيار/صور كل لون) من window.rawData لما تيمو يحطها بالصفحة (بعض المنتجات).
    المنتج مش بتيمو الأردن ← الموقع العام (اسم وصور بلا سعر، متل شي إن). */
 const TEMU = 'https://www.temu.com';
-const TEMU_UAS = [
-  'Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.204 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
-  'Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)',
-  'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'];
+const temuProxy = path => 'https://www-temu-com.translate.goog' + path + '?_x_tr_sl=ar&_x_tr_tl=en&_x_tr_hl=ar&_x_tr_pto=wapp';
+const NEXUS = 'Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.204 Mobile Safari/537.36';
+const TEMU_BOT = {
+  bingm: NEXUS + ' (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)',   // موبايل ← الصفحة كاملة مع الخيارات
+  bing: 'Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)',
+  gbm: NEXUS + ' (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',      // البروكسي بيرفض Googlebot ← مباشرة بس
+  gb: 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+  view: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'
+};
+// [عبر البروكسي؟, الزاحف] بالترتيب — منوقف عند أول صفحة فيها المنتج (عادةً أول طلب)
+const TEMU_TRIES = { jo: [[1, 'bingm'], [1, 'bing'], [0, 'gbm'], [0, 'gb']], world: [[1, 'bingm'], [0, 'gb']] };
 const temuId = u => { const s = String(u || ''); return ((s.match(/(?:^|[\/-])g-(\d{6,})\.html/) || s.match(/[?&]goods_id=(\d{6,})/) || [])[1]) || ''; };
+// JSON-LD Product (السعر فيه بالدينار نفسه) — صفحة بدونه مرفوضة (الأرقام المدمجة بالصفحة بالفلس: 5330 = 5.33)
+function temuLd(html) {
+  for (const m of String(html || '').matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/g)) {
+    let d; try { d = JSON.parse(m[1]); } catch (e) { continue; }
+    if (d && d['@type'] === 'Product') return d;
+  }
+  return null;
+}
 async function temuById(id, timeLeft) {
   const get = async (site) => {
-    for (const ua of TEMU_UAS) {   // زاحف ورا زاحف (تيمو أحيانًا بيرد صفحة عامة لواحد منهم)
-      if (timeLeft() < 1200) return null;
+    for (const [proxy, bot] of TEMU_TRIES[site ? 'jo' : 'world']) {
+      if (timeLeft() < 1500) return null;
+      const path = site + '/x-g-' + id + '.html', url = TEMU + path;
       try {
-        const p = await fetchPage(TEMU + site + '/x-g-' + id + '.html', ua, Math.min(timeLeft() - 300, 4000), { 'Accept-Language': 'ar,en;q=0.5' });
-        if (p.status >= 400 || classify(p.html, p.finalUrl) !== 'ok') continue;
-        const d = fromHtml(p.html, p.finalUrl);
-        if (d.ok && d.title && d.price != null) return { page: p, data: d };
+        const p = await fetchPage(proxy ? temuProxy(path) : url, TEMU_BOT[bot], Math.min(timeLeft() - 300, 3500), { 'Accept-Language': 'ar,en;q=0.5' });
+        if (p.status >= 400 || !temuLd(p.html)) continue;   // صفحة عامة: حظر، أو المنتج مش بهالبلد
+        const d = fromHtml(p.html, url);
+        if (d.ok && d.title && d.price != null) return { page: Object.assign({}, p, { finalUrl: url }), data: d, via: (proxy ? 'proxy:' : '') + bot };
       } catch (e) {}
     }
     return null;
@@ -176,17 +194,103 @@ async function temuById(id, timeLeft) {
   const other = await get('');
   return other ? Object.assign(other, { jo: false }) : null;
 }
+// تيمو ما عطى صفحة المنتج ← على الأقل اسمه بالعربي (عنوان صفحة تيمو الأردن، عبر البروكسي)، أو إنو المنتج موقوف
+async function temuTitle(id, timeLeft) {
+  if (timeLeft() < 1200) return {};
+  try {
+    const p = await fetchPage(temuProxy('/jo/x-g-' + id + '.html'), TEMU_BOT.view, Math.min(timeLeft() - 300, 3000), { 'Accept-Language': 'ar,en;q=0.5' });
+    const t = unent(((p.html.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1] || '')).replace(/[\u200e\u200f\u061c]/g, '').replace(/\s*[-|]\s*Temu\s*$/i, '').replace(/\s+/g, ' ').trim();
+    if (/تم إيقاف هذا المنتج|no longer available|discontinued/i.test(t)) return { gone: true };
+    return /^temu\b/i.test(t) || t.length < 4 ? {} : { title: t };
+  } catch (e) { return {}; }
+}
+// كائن JSON كامل بيبلّش عند i (window.rawData={...};)
+function jsonAt(s, i) {
+  let depth = 0, inStr = false, esc = false;
+  for (let k = i; k < s.length; k++) {
+    const c = s[k];
+    if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true;
+    else if (c === '{' || c === '[') depth++;
+    else if ((c === '}' || c === ']') && --depth === 0) return JSON.parse(s.slice(i, k + 1));
+  }
+  return null;
+}
+/* خيارات تيمو من window.rawData: كل خيار بلونه ومقاسه وسعره العادي (بدون العروض) ومخزونه، وصور كل لون.
+   الأسعار هناك بأصغر وحدة (فلس) ← منقسم على 10^n اللي بيطابق السعر المكتوب جنبه «5.33 د.أ.»، وإذا ما تطابق ← الخيارات بلا أسعار. */
+function temuOptions(html, data) {
+  const s = String(html || ''), i = s.indexOf('window.rawData=');
+  if (i < 0) return null;
+  let st;
+  try { st = ((jsonAt(s, i + 'window.rawData='.length) || {}).store) || {}; } catch (e) { return null; }
+  const g = st.goods || {}, list = (Array.isArray(st.sku) ? st.sku : []).filter(k => k && Array.isArray(k.specs));
+  if (!list.length) return null;
+  if (String((st.localInfo || {}).currency || data.currency || '').toUpperCase() !== String(data.currency || '').toUpperCase()) return null;
+  const clean = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  const num = t => { const m = String(t || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g, '.').match(/\d+(?:\.\d+)?/); return m ? parseFloat(m[0]) : null; };
+  const regular = k => Math.max(Number(k.normalPrice) || 0, Number(k.salePrice) || 0);   // السعر العادي، مش سعر العرض
+  let div = null;
+  for (const k of list) {
+    const shown = num(k.normalPriceStr) || num((k.salePriceRich || []).map(x => x && x.text).join('')), raw = Number(k.normalPrice) || Number(k.salePrice);
+    if (shown > 0 && raw > 0) { div = [1, 10, 100, 1000].find(x => Math.abs(raw / shown / x - 1) < 0.02) || null; break; }
+  }
+  const priceOf = k => div && regular(k) > 0 ? Math.round(regular(k) / div * 1000) / 1000 : null;
+  const isColor = x => x.specKeyId === 1001 || /لون|colou?r/i.test(x.specKey || '');
+  const isSize = x => x.specKeyId === 3001 || /مقاس|قياس|حجم|size/i.test(x.specKey || '');
+  // أسماء الألوان من مجموعات الألوان (اسمها الكامل) — وبلا أقواس الزينة «【أسود】» إذا ما بتتكرر
+  const skc = Array.isArray(g.skc) ? g.skc : [], skcName = new Map(skc.map(c => [c.specId, clean(c.specValue)]));
+  const named = new Map();
+  const nameOf = x => { const id = x.specValueId; const v = (isColor(x) && skcName.get(id)) || clean(x.specValue); if (!named.has(v)) named.set(v, v.replace(/^[\s【\[「『]+|[\s】\]」』]+$/g, '') || v); return v; };
+  const rows = list.map(k => {
+    const r = { color: null, size: null, model: null, key: null, price: priceOf(k), inStock: (k.stockQuantity == null ? true : Number(k.stockQuantity) > 0) && k.isOnsale !== 0 && g.isOnsale !== 0 };
+    const extra = [];
+    k.specs.forEach(x => {
+      const v = nameOf(x);
+      if (isColor(x) && r.color == null) r.color = v;
+      else if (isSize(x) && r.size == null) r.size = v;
+      else { extra.push(v); r.key = r.key || clean(x.specKey); }
+    });
+    if (extra.length) r.model = extra.join(' / ');
+    return r;
+  });
+  // بلا أقواس الزينة إلا إذا صار اسمين متل بعض
+  const counts = new Map(); [...named.values()].forEach(v => counts.set(v, (counts.get(v) || 0) + 1));
+  const fix = v => v == null ? v : (counts.get(named.get(v)) === 1 ? named.get(v) : v);
+  rows.forEach(r => { r.color = fix(r.color); r.size = fix(r.size); r.model = r.model && r.model.split(' / ').map(fix).join(' / '); });
+  // المخزون: إذا صفحة المنتج (JSON-LD) بتقول متوفر وكل الخيارات «0» ← منصدّق الصفحة (ما منخلّي المنتج كلو نافد بالغلط)
+  const ldIn = !((data.skus || [])[0] && data.skus[0].inStock === false);
+  if (ldIn && rows.every(r => !r.inStock)) rows.forEach(r => { r.inStock = true; });
+  const uniq = a => [...new Set(a.filter(v => v != null && v !== ''))];
+  const prices = rows.map(r => r.price).filter(v => v != null);
+  let base = prices.length ? Math.min(...prices) : null;
+  // تأكيد: أرخص خيار لازم يطابق سعر الصفحة (أو أغلى منه إذا في عرض) — غير هيك ← بلا أسعار خيارات
+  if (base == null || data.price == null || base < data.price * 0.98 || base > data.price * 3) { base = null; rows.forEach(r => { r.price = null; }); }
+  const out = {
+    colors: uniq(rows.map(r => r.color)), sizes: uniq(rows.map(r => r.size)), models: uniq(rows.map(r => r.model)),
+    modelName: (rows.find(r => r.key) || {}).key || '',
+    skus: rows.map(r => ({ color: r.color, size: r.size, model: r.model, price: r.price, inStock: r.inStock })),
+    colorGallery: {}, colorImages: {}
+  };
+  if (out.models.length < 2) { out.models = []; out.modelName = ''; out.skus.forEach(v => { v.model = null; }); }
+  if (base != null) out.price = base;
+  // صور كل لون (مجموعة اللون بتيمو) ← بتنعلّم باللون والمتجر بيعرضها لما الزبون يختاره
+  const imgs = a => uniq((Array.isArray(a) ? a : []).map(x => x && x.url).filter(u => /^https?:\/\//.test(u || '')));
+  if (rows.some(r => r.color)) skc.forEach(c => {
+    const col = fix(skcName.get(c.specId)), gal = imgs(c.gallery);
+    if (col && gal.length && out.colors.includes(col)) { out.colorGallery[col] = gal; out.colorImages[col] = gal[0]; }
+  });
+  const main = imgs(g.gallery);
+  if (main.length) out.images = main;
+  return out;
+}
 // وصف المنتج: تفاصيله (الخامة/النقشة) — وصف تيمو نفسه هو الاسم + «بأقل سعر في Temu» (اسم الموقع ما بيظهر للزباين)
 function temuDetails(html) {
-  for (const m of String(html || '').matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/g)) {
-    let d; try { d = JSON.parse(m[1]); } catch (e) { continue; }
-    if (!d || d['@type'] !== 'Product') continue;
-    const lines = [];
-    const add = (label, v) => { v = unent(Array.isArray(v) ? v.join('، ') : v || '').replace(/\s+/g, ' ').trim(); if (v && v.length <= 120 && !/temu|تيمو/i.test(v)) lines.push(label + ': ' + v); };
-    add('الخامة', d.material); add('النقشة', d.pattern);
-    return lines.join('\n');
-  }
-  return '';
+  const d = temuLd(html);
+  if (!d) return '';
+  const lines = [];
+  const add = (label, v) => { v = unent(Array.isArray(v) ? v.join('، ') : v || '').replace(/\s+/g, ' ').trim(); if (v && v.length <= 120 && !/temu|تيمو/i.test(v)) lines.push(label + ': ' + v); };
+  add('الخامة', d.material); add('النقشة', d.pattern);
+  return lines.join('\n');
 }
 
 // حماية من «الأسعار المضروبة»: لما شي إن يشك إن السيرفر بوت (جلب كتير ورا بعض) بيعطيه أسعار مضروبة ×2–4 بدل الحقيقية
@@ -333,8 +437,8 @@ exports.handler = async (event) => {
       if (got) { page = got.page; kind = 'ok'; data = got.data; jo = got.jo; }
     }
 
-    // تيمو: رقم المنتج (من الرابط، أو رابط المشاركة بعد التحويل) ← صفحته بتيمو الأردن مباشرة
-    let tid = '';
+    // تيمو: رقم المنتج (من الرابط، أو رابط المشاركة بعد التحويل) ← صفحته بتيمو الأردن
+    let tid = '', temuVia = '';
     if (src === 'temu') {
       tid = temuId(cleaned.url);
       if (!tid) {
@@ -346,7 +450,18 @@ exports.handler = async (event) => {
       }
       if (tid) {
         const got = await temuById(tid, timeLeft);
-        if (got) { page = got.page; kind = 'ok'; data = got.data; jo = got.jo; }
+        if (got) { page = got.page; kind = 'ok'; data = got.data; jo = got.jo; temuVia = got.via; }
+        else {
+          // تيمو ما عطى صفحة المنتج هلق ← الاسم بس (بلا سعر — ولا مرة سعر من غير صفحة المنتج)
+          const { title, gone } = await temuTitle(tid, timeLeft);
+          if (gone) return reply(200, { ok: false, reason: 'temu', gone: true, source: src, url: TEMU + '/jo/x-g-' + tid + '.html',
+            error: 'هالمنتج موقوف بتيمو (ما عاد بينباع) — جرّب منتج تاني', reasons: ['المنتج موقوف بتيمو'], hint: HINTS.empty });
+          if (!title) return reply(200, { ok: false, blocked: true, reason: 'temu', source: src, url: TEMU + '/jo/x-g-' + tid + '.html',
+            error: 'تيمو ما رد هلق — جرّب مرة تانية بعد دقيقة', reasons: ['ما وصلت صفحة المنتج من تيمو'], hint: HINTS.empty });
+          return reply(200, { ok: true, partial: true, source: src, via: 'direct', url: TEMU + '/jo/x-g-' + tid + '.html', title, price: null, currency: null,
+            images: [], colors: [], sizes: [], skus: [], categories: [], description: '', noOptions: true,
+            error: 'تيمو ما عطى السعر والصور هلق — جرّب مرة تانية بعد دقيقة' });
+        }
       }
     }
 
@@ -399,6 +514,14 @@ exports.handler = async (event) => {
     if (src === 'temu' && tid && jo != null) {
       data.url = TEMU + (jo ? '/jo' : '') + '/x-g-' + tid + '.html';
       data.description = temuDetails(page.html);
+      data.fetchedVia = temuVia;
+      // صور JSON-LD فيها روابط مصغّرات مكسورة («img.kwcdn.com/*/s/…» ← 404) ← بتنشال
+      data.images = (data.images || []).filter(u => !String(u).includes('*'));
+      // الخيارات من بيانات تيمو بس (القارئ العام بيلقط ألوان CSS «#000000» من الصفحة)
+      data.colors = []; data.sizes = []; data.models = [];
+      data.skus = (data.skus || []).filter(v => !v.color && !v.size).slice(0, 1);
+      const op = jo ? temuOptions(page.html, data) : null;
+      if (op) Object.assign(data, op); else data.noOptions = true;
       data.notes = (data.notes || []).filter(n => !/الخيارات/.test(n));
     }
 
