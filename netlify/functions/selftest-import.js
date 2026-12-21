@@ -8,6 +8,7 @@ const URLS = [
   'https://www.temu.com/jo/x-g-606324171616265.html',
   'https://ar.shein.com/x-p-20832643.html'
 ];
+const { handler } = require('./import-product.js');
 exports.handler = async (event) => {
   const i = Math.max(0, Math.min(URLS.length - 1, parseInt((event.queryStringParameters || {}).i, 10) || 0));
   const real = global.fetch, log = [];
@@ -20,8 +21,6 @@ exports.handler = async (event) => {
   };
   const t0 = Date.now();
   try {
-    delete require.cache[require.resolve('./import-product.js')];
-    const { handler } = require('./import-product.js');
     const r = await handler({ httpMethod: 'GET', headers: { authorization: 'Bearer selftest' }, queryStringParameters: { url: URLS[i] } });
     const j = JSON.parse(r.body);
     const sum = { ok: j.ok, partial: j.partial, notJo: j.notJo, price: j.price, currency: j.currency, title: (j.title || '').slice(0, 50), error: j.error, via: j.fetchedVia,
