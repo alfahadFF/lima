@@ -35,6 +35,7 @@
       <button class="chip" data-tab="products" aria-pressed="true">المنتجات</button>
       <button class="chip" data-tab="form" aria-pressed="false" id="tabform">منتج جديد</button>
       <button class="chip" data-tab="cats" aria-pressed="false">الفئات</button>
+      <button class="chip" data-tab="bulk" aria-pressed="false">استيراد تصنيف</button>
       <button class="chip" id="out">خروج</button>
     </nav>
 
@@ -116,6 +117,24 @@
       <div class="field"><label for="cname">فئة جديدة</label><input class="in" id="cname"></div>
       <button class="btn sm" id="addcat" type="button">إضافة</button>
       <div id="catlist" style="margin-top:14px"></div>
+    </div>
+
+    <!-- استيراد تصنيف من شي إن (منفصل — كوده بـ alfa-bulk.js) -->
+    <div id="t-bulk" class="panel" hidden>
+      <h2 class="h1" style="margin-top:0">استيراد تصنيف من شي إن</h2>
+      <p class="muted" style="margin-top:0">منتجات تصنيف كامل بسعر محدد من شي إن الأردن (الأكثر مبيعًا أول). كل منتج بينضاف كامل متل اللصق: الاسم، الصور، الألوان، المقاسات، سعر كل خيار + الزيادة، والفئة. المنتجات الموجودة بالمتجر ما بتنضاف مرة تانية.</p>
+      <div class="field"><label for="b-q">رابط التصنيف من شي إن أو كلمة بحث</label><input class="in" id="b-q" placeholder="مثال: كفرات جوال — أو الصق رابط التصنيف"></div>
+      <div class="two">
+        <div class="field"><label for="b-max">أعلى سعر بالدينار (السعر الأصلي بدون عروض)</label><input class="in" id="b-max" inputmode="decimal" autocomplete="off" placeholder="مثال: 2.5"></div>
+        <div class="field"><label for="b-count">العدد (لحد 50)</label><input class="in" id="b-count" inputmode="numeric" autocomplete="off" value="50"></div>
+      </div>
+      <div class="acts">
+        <button class="btn" id="b-go" type="button">استيراد ونشر</button>
+        <button class="btn ghost" id="b-go-draft" type="button">استيراد كمسودة</button>
+        <button class="btn bad" id="b-stop" type="button" hidden>إيقاف</button>
+      </div>
+      <p class="muted" id="b-msg" style="margin:12px 0 0;overflow-wrap:anywhere">خلّي الصفحة مفتوحة لحد ما يخلص — منتج كل كم ثانية (50 منتج ≈ 5–8 دقايق).</p>
+      <div id="b-log" style="margin-top:8px"></div>
     </div>
   </section>
 </main>
@@ -845,5 +864,6 @@ $('#del').addEventListener('click', async () => {
   await loadProducts(); resetForm(); tab('products');
 });
 </script>
+<script src="alfa-bulk.js"></script>
 </body>
 </html>
