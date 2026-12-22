@@ -55,12 +55,22 @@ textarea.in{min-height:96px;resize:vertical}
 .cats{display:grid;gap:4px}
 .chips.sub .chip{padding:5px 14px;font-size:.9rem;background:var(--surface)}
 .chips.sub .chip[aria-pressed=true]{background:var(--rose);border-color:var(--rose);color:#fff}
-.sortby{display:flex;align-items:center;gap:8px;justify-self:start;color:var(--muted);font-size:.92rem}
+.viewrow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.sortby{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.92rem}
 .sortby .in{width:auto;padding:7px 12px;border-radius:999px;color:var(--ink);cursor:pointer}
+.view-switch{display:inline-flex;padding:2px;border:1px solid var(--line);border-radius:999px;background:var(--surface)}
+.view-switch button{min-width:32px;padding:5px 9px;border:0;border-radius:999px;background:transparent;color:var(--ink);font:600 .85rem/1.2 var(--body);cursor:pointer}
+.view-switch button[aria-pressed=true]{background:var(--ink);color:var(--base)}
 /* minmax(0,1fr): اسم طويل بلا فراغات (S24Ultra/S24Plus/…) ما بيوسّع العمود ويطلّع الصفحة أعرض من الشاشة */
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 14px;padding:16px 0 48px}
-@media(min-width:640px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(min-width:900px){.grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:32px 18px}}
+.grid[data-cols="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+.grid[data-cols="3"]{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 10px}
+.grid[data-cols="4"]{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 8px}
+.grid[data-cols="3"] .item h3,.grid[data-cols="4"] .item h3{font-size:.85rem;margin:6px 2px 1px}
+.grid[data-cols="3"] .pr,.grid[data-cols="4"] .pr{font-size:.88rem;margin:0 2px}
+.grid[data-cols="3"] .tag,.grid[data-cols="4"] .tag{font-size:.72rem;padding:2px 8px 2px 6px}
+@media(min-width:640px){.grid:not([data-cols]){grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:900px){.grid:not([data-cols]){grid-template-columns:repeat(4,minmax(0,1fr));gap:32px 18px}}
 
 /* صور المنتجات بشكل قوس مثل واجهة بوتيك */
 .ph{position:relative;aspect-ratio:3/4;background:var(--blush-soft);border-radius:var(--arch);overflow:hidden}

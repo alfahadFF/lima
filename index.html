@@ -24,13 +24,20 @@
   <div class="tools">
     <input class="in" id="q" type="search" placeholder="ابحث بالاسم أو بالكود" aria-label="بحث">
     <div class="cats" id="chips"></div>
-    <label class="sortby"><span>ترتيب:</span>
-      <select class="in" id="sort" aria-label="ترتيب المنتجات">
-        <option value="new">الأحدث</option>
-        <option value="asc">السعر: من الأقل للأعلى</option>
-        <option value="desc">السعر: من الأعلى للأقل</option>
-      </select>
-    </label>
+    <div class="viewrow">
+      <label class="sortby"><span>ترتيب:</span>
+        <select class="in" id="sort" aria-label="ترتيب المنتجات">
+          <option value="new">الأحدث</option>
+          <option value="asc">السعر: من الأقل للأعلى</option>
+          <option value="desc">السعر: من الأعلى للأقل</option>
+        </select>
+      </label>
+      <div class="view-switch" id="view-switch" role="group" aria-label="طريقة العرض">
+        <button type="button" data-cols="2" aria-pressed="true">٢</button>
+        <button type="button" data-cols="3" aria-pressed="false">٣</button>
+        <button type="button" data-cols="4" aria-pressed="false">٤</button>
+      </div>
+    </div>
   </div>
   <div class="grid" id="grid"></div>
 </main>
@@ -119,7 +126,40 @@
   $('#q').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); render(); });
   $('#sort').addEventListener('change', e => { sort = e.target.value; render(); });
   window.addEventListener('currency', render);
+
+  // تبديل طريقة العرض (شبكة ٢ أو ٣ أو ٤ أعمدة) مع حفظ الاختيار
+  const COLS_KEY = 'sl_cols';
+  let curCols = localStorage.getItem(COLS_KEY) || '2';
+  function applyCols(n) {
+    if (!['2', '3', '4'].includes(n)) n = '2';
+    curCols = n;
+    localStorage.setItem(COLS_KEY, n);
+    grid.dataset.cols = n;
+    $$('#view-switch button').forEach(b => b.setAttribute('aria-pressed', b.dataset.cols === n));
+  }
+  $('#view-switch').addEventListener('click', e => {
+    const b = e.target.closest('button[data-cols]');
+    if (b) applyCols(b.dataset.cols);
+  });
+  applyCols(curCols);
+
   chips(); render();
+
+  // حفظ مكان النزول والعودة لنفس المكان عند الرجوع من صفحة تفاصيل المنتج
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  const SCROLL_KEY = 'sl_scroll_pos';
+  const savedScroll = sessionStorage.getItem(SCROLL_KEY);
+  if (savedScroll != null) {
+    sessionStorage.removeItem(SCROLL_KEY);
+    const targetY = parseInt(savedScroll, 10) || 0;
+    setTimeout(() => { window.scrollTo(0, targetY); }, 10);
+    setTimeout(() => { window.scrollTo(0, targetY); }, 120);
+  }
+  grid.addEventListener('click', e => {
+    if (e.target.closest('a.item')) {
+      sessionStorage.setItem(SCROLL_KEY, String(window.scrollY || window.pageYOffset || 0));
+    }
+  });
 })();
 </script>
 </body>

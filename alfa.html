@@ -819,7 +819,7 @@ async function save(status) {
     r = await sb.from('product_variants').insert(variants.map(v => ({ product_id: id, color: v.color, size: joinSize(v.size, v.model, modelName), in_stock: v.in_stock, price_override: v.price_override })));
     if (r.error) throw r.error;
     toast((status === 'published' ? 'تم الحفظ والنشر ✓' : 'تم الحفظ كمسودة ✓') + ' الكود: ' + data.code);
-    await loadProducts(); resetForm(); tab('products'); loadCats();
+    await loadProducts(); resetForm(); tab('products'); window.scrollTo(0, 0); loadCats();
   } catch (e) { toast(e.message || 'تعذر الحفظ'); }
   finally { btns.forEach(b => { b.disabled = false; }); }
 }
