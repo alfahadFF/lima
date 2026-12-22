@@ -306,12 +306,22 @@ $('#catlist').addEventListener('click', async e => {
 
 /* ---------- قائمة المنتجات ---------- */
 async function loadProducts() {
-  const { data, error } = await sb.from('products')
-    .select('id,code,title,description,status,final_price,shein_price,margin_percent,source_url,product_images(url,sort_order)')
-    .order('created_at', { ascending: false })
-    .order('sort_order', { referencedTable: 'product_images' }).limit(3, { referencedTable: 'product_images' });   // صورة القائمة بس (التعديل بيجيب كل الصور)
-  if (error) return toast(error.message);
-  products = data; drawProducts(); applyMarkup();
+  // كل المنتجات، دفعات (Supabase بيرجّع 1000 بالطلب الواحد كحد أقصى ← بلا هيك المنتجات القديمة بتختفي لما يزيد العدد)
+  const rows = [], seen = new Set();
+  for (let from = 0, total = Infinity, n = 0; from < total && n < 100; n++) {
+    const { data, error, count } = await sb.from('products')
+      .select('id,code,title,description,status,final_price,shein_price,margin_percent,source_url,product_images(url,sort_order)', { count: 'exact' })
+      .order('created_at', { ascending: false }).order('id')
+      .order('sort_order', { referencedTable: 'product_images' }).limit(3, { referencedTable: 'product_images' })   // صورة القائمة بس (التعديل بيجيب كل الصور)
+      .range(from, from + 999);
+    if (error) return toast(error.message);
+    if (count != null) total = count;
+    let added = 0;
+    for (const x of data || []) if (!seen.has(x.id)) { seen.add(x.id); rows.push(x); added++; }
+    if (!added) break;
+    from += data.length;
+  }
+  products = rows; drawProducts(); applyMarkup();
 }
 /* الزيادة صارت 1.00$: أي منتج محفوظ بزيادة قديمة (1.50$ أو 0.70$، أو الهامش القديم 30%) بيتحوّل لحاله لـ «سعر شي إن + 1.00$»
    مع أسعار خياراته، أول ما تنفتح اللوحة. منتج زيادته معدّلة يدوياً لرقم تاني ما بينلمس. */
