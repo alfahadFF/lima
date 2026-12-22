@@ -22,7 +22,20 @@
 <main class="wrap">
   <p class="note" id="note" hidden></p>
   <div class="tools">
-    <input class="in" id="q" type="search" placeholder="ابحث بالاسم أو بالكود" aria-label="بحث">
+        <div class="searchbox">
+      <input class="in" id="q" type="search" placeholder="ابحث بالاسم أو بالكود" aria-label="بحث">
+      <button class="cam-btn" id="cam-btn" type="button" aria-label="بحث بالصورة أو الكاميرا" title="بحث بالصورة">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+      </button>
+      <input type="file" id="cam-file" accept="image/*" style="display:none">
+    </div>
+    <div class="img-preview-bar" id="cam-preview" hidden>
+      <div class="cam-info">
+        <img id="cam-thumb" alt="">
+        <span>جاري عرض منتجات مشابهة للصورة</span>
+      </div>
+      <button class="cam-close" id="cam-clear" type="button">إلغاء ✕</button>
+    </div>
     <div class="cats" id="chips"></div>
     <div class="viewrow">
       <label class="sortby"><span>ترتيب:</span>
@@ -78,7 +91,7 @@
   if (p.error || c.error) { grid.innerHTML = empty('تعذر تحميل المنتجات. حاول مرة ثانية.'); return; }
 
   const all = p.data, cats = c.data;
-  let path = [], q = '', sort = $('#sort').value;   // path: الفئات المختارة من الرئيسية للفرعية · sort: الأحدث / السعر تصاعدي / تنازلي
+  let path = [], q = '', sort = $('#sort').value, imgScores = null;   // path: الفئات المختارة من الرئيسية للفرعية · sort: الأحدث / السعر تصاعدي / تنازلي
 
   // فئات شجرية مثل شي إن: الـ slug «t-3631-1765-…» = مسار التصنيف، والأب = أقرب مسار أقصر موجود
   const bySlug = new Map(cats.map(x => [x.slug, x]));
@@ -104,9 +117,11 @@
   }
   function render() {
     const cat = path[path.length - 1];
-    const list = all.filter(x => (!cat || inside(x.category_id, cat)) && (!q || (x.title + ' ' + x.code).toLowerCase().includes(q)));
-    // الترتيب بالسعر ضمن التصنيف المختار أو الكل (ومع البحث). نفس السعر ← الأحدث أولاً، وأي منتج بلا سعر بالآخر
-    if (sort === 'asc' || sort === 'desc') {
+    let list = all.filter(x => (!cat || inside(x.category_id, cat)) && (!q || (x.title + ' ' + x.code).toLowerCase().includes(q)));
+    if (imgScores) {
+      list = list.filter(x => imgScores.has(x.id));
+      list.sort((a, b) => (imgScores.get(b.id) || 0) - (imgScores.get(a.id) || 0));
+    } else if (sort === 'asc' || sort === 'desc') {
       const k = sort === 'asc' ? 1 : -1, pr = x => x.final_price == null ? NaN : Number(x.final_price);
       list.sort((a, b) => { const x = pr(a), y = pr(b); return isNaN(x) ? (isNaN(y) ? 0 : 1) : isNaN(y) ? -1 : (x - y) * k; });
     }
@@ -145,19 +160,123 @@
 
   chips(); render();
 
-  // حفظ مكان النزول والعودة لنفس المكان عند الرجوع من صفحة تفاصيل المنتج
+  // البحث بالصورة (كاميرا أو رفع ملف): تحليل بصري محلي وسريع بالمتصفح
+  const camBtn = $('#cam-btn'), camFile = $('#cam-file'), camPrev = $('#cam-preview'), camThumb = $('#cam-thumb'), camClear = $('#cam-clear');
+  camBtn.addEventListener('click', () => camFile.click());
+
+  function imgFeature(imgEl) {
+    const c = document.createElement('canvas');
+    c.width = 16; c.height = 16;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(imgEl, 0, 0, 16, 16);
+    const d = ctx.getImageData(0, 0, 16, 16).data;
+    let rSum = 0, gSum = 0, bSum = 0;
+    const gray = new Float32Array(256);
+    for (let i = 0, j = 0; i < d.length; i += 4, j++) {
+      const r = d[i], g = d[i+1], b = d[i+2];
+      rSum += r; gSum += g; bSum += b;
+      gray[j] = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    }
+    return { r: rSum / 256, g: gSum / 256, b: bSum / 256, gray };
+  }
+
+  function compareFeats(f1, f2) {
+    const dr = (f1.r - f2.r) / 255, dg = (f1.g - f2.g) / 255, db = (f1.b - f2.b) / 255;
+    const cDist = Math.sqrt(dr*dr + dg*dg + db*db);
+    let gDist = 0;
+    for (let i = 0; i < 256; i++) { const df = f1.gray[i] - f2.gray[i]; gDist += df * df; }
+    gDist = Math.sqrt(gDist / 256);
+    return Math.max(0, 1 - (cDist * 0.4 + gDist * 0.6));
+  }
+
+  const prodFeatCache = new Map();
+  async function getProdFeat(p) {
+    if (prodFeatCache.has(p.id)) return prodFeatCache.get(p.id);
+    const im = imgOf(p.product_images);
+    if (!im || !im.url) return null;
+    const raw = im.url.split('#')[0];
+    const thumb = raw.replace(/(_thumbnail_[0-9]+x[0-9]*\.webp|\.jpg|\.png|\.webp)$/i, '') + '_thumbnail_120x.webp';
+    return new Promise(res => {
+      const el = new Image();
+      el.crossOrigin = 'anonymous';
+      el.onload = () => {
+        try { const f = imgFeature(el); prodFeatCache.set(p.id, f); res(f); } catch (e) { res(null); }
+      };
+      el.onerror = () => res(null);
+      el.src = thumb;
+      setTimeout(() => res(null), 2500);
+    });
+  }
+
+  camFile.addEventListener('change', async e => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    const url = URL.createObjectURL(f);
+    camThumb.src = url;
+    camPrev.hidden = false;
+    const probe = new Image();
+    probe.onload = async () => {
+      let qFeat = null;
+      try { qFeat = imgFeature(probe); } catch (err) {}
+      if (!qFeat) return;
+      grid.innerHTML = empty('جاري مطابقة المنتجات المشابهة بالصورة…');
+      const scores = new Map();
+      // مطابقة الدفعة الأولى من المنتجات الأقرب
+      const batch = all.slice(0, 120);
+      const feats = await Promise.all(batch.map(p => getProdFeat(p)));
+      for (let i = 0; i < batch.length; i++) {
+        if (feats[i]) scores.set(batch[i].id, compareFeats(qFeat, feats[i]));
+      }
+      imgScores = scores;
+      render();
+      // إكمال باقي المنتجات في الخلفية
+      (async () => {
+        const rest = all.slice(120);
+        for (let k = 0; k < rest.length; k += 40) {
+          if (!imgScores) break;
+          const chunk = rest.slice(k, k + 40);
+          const cFeats = await Promise.all(chunk.map(p => getProdFeat(p)));
+          for (let m = 0; m < chunk.length; m++) {
+            if (imgScores && cFeats[m]) imgScores.set(chunk[m].id, compareFeats(qFeat, cFeats[m]));
+          }
+          if (k === 0 || k + 40 >= rest.length) render();
+        }
+      })();
+    };
+    probe.src = url;
+  });
+
+  camClear.addEventListener('click', () => {
+    imgScores = null;
+    camPrev.hidden = true;
+    camFile.value = '';
+    render();
+  });
+
+  // استرجاع حالة التصفح (الفلتر، التصنيف، البحث، مكان النزول) عند الرجوع من صفحة تفاصيل المنتج
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-  const SCROLL_KEY = 'sl_scroll_pos';
-  const savedScroll = sessionStorage.getItem(SCROLL_KEY);
-  if (savedScroll != null) {
-    sessionStorage.removeItem(SCROLL_KEY);
-    const targetY = parseInt(savedScroll, 10) || 0;
-    setTimeout(() => { window.scrollTo(0, targetY); }, 10);
-    setTimeout(() => { window.scrollTo(0, targetY); }, 120);
+  const STATE_KEY = 'sl_nav_state';
+  const savedStateRaw = sessionStorage.getItem(STATE_KEY);
+  if (savedStateRaw != null) {
+    sessionStorage.removeItem(STATE_KEY);
+    try {
+      const st = JSON.parse(savedStateRaw);
+      if (Array.isArray(st.path)) path = st.path;
+      if (typeof st.q === 'string') { q = st.q; $('#q').value = q; }
+      if (typeof st.sort === 'string') { sort = st.sort; $('#sort').value = sort; }
+      chips(); render();
+      const targetY = parseInt(st.scrollY, 10) || 0;
+      setTimeout(() => { window.scrollTo(0, targetY); }, 10);
+      setTimeout(() => { window.scrollTo(0, targetY); }, 140);
+    } catch (e) {}
   }
   grid.addEventListener('click', e => {
     if (e.target.closest('a.item')) {
-      sessionStorage.setItem(SCROLL_KEY, String(window.scrollY || window.pageYOffset || 0));
+      const state = {
+        path, q, sort,
+        scrollY: window.scrollY || window.pageYOffset || 0
+      };
+      sessionStorage.setItem(STATE_KEY, JSON.stringify(state));
     }
   });
 })();

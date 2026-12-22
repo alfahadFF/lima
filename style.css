@@ -45,6 +45,14 @@ button.cartlink{cursor:pointer}
 
 /* browse */
 .tools{display:grid;gap:12px;padding:14px 0 6px}
+.searchbox{position:relative;display:flex;align-items:center}
+.searchbox .in{padding-inline-end:46px}
+.cam-btn{position:absolute;inset-inline-end:8px;display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:0;background:transparent;color:var(--muted);border-radius:8px;cursor:pointer;transition:color .15s}
+.cam-btn:hover{color:var(--ink)}
+.img-preview-bar{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:var(--blush-soft);border:1px solid var(--gold-soft);border-radius:12px;gap:10px}
+.img-preview-bar img{width:42px;height:42px;border-radius:8px;object-fit:cover;border:1px solid var(--gold-soft)}
+.img-preview-bar .cam-info{display:flex;align-items:center;gap:10px;font-size:.9rem;font-weight:600;color:var(--ink)}
+.cam-close{display:inline-flex;align-items:center;gap:4px;padding:5px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);font:600 .85rem/1.2 var(--body);cursor:pointer}
 .in{width:100%;padding:11px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
 .in:focus-visible{border-color:var(--gold)}
 textarea.in{min-height:96px;resize:vertical}
