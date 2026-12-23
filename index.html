@@ -67,33 +67,46 @@
   if (CONFIG.DELIVERY_NOTE) { const n = $('#note'); n.textContent = CONFIG.DELIVERY_NOTE; n.hidden = false; }
   if (!configReady()) { grid.innerHTML = empty('أكمل مفاتيح Supabase في ملف config.js'); return; }
 
-  // كل المنتجات المنشورة (كان في حد 300 ← المنتجات القديمة كانت تختفي من المتجر لما زاد العدد).
-  // دفعات: Supabase بيرجّع 1000 بالطلب الواحد كحد أقصى ← منكمّل من وين وقف لحد ما نجيب الكل
-  async function allProducts() {
-    const out = [], seen = new Set();
-    for (let from = 0, total = Infinity, n = 0; from < total && n < 100; n++) {
-      const r = await sb.from('products').select('id,code,title,final_price,category_id,product_images(url,sort_order)', { count: 'exact' })
-        .eq('status', 'published').order('created_at', { ascending: false }).order('id')
-        .order('sort_order', { referencedTable: 'product_images' }).limit(3, { referencedTable: 'product_images' })   // صورة البطاقة بس (مش كل صور الألوان)
-        .range(from, from + 999);
-      if (r.error) return { data: null, error: r.error };
-      if (r.count != null) total = r.count;
-      let added = 0;
-      for (const x of r.data || []) if (!seen.has(x.id)) { seen.add(x.id); out.push(x); added++; }
-      if (!added) break;
-      from += r.data.length;
-    }
-    return { data: out, error: null };
+  // سرعة وأداء مثل شي إن لآلاف المنتجات:
+  // 1) جلب أول دفعة فوراً (40 منتج) لفتح المتجر في أجزاء من الثانية
+  // 2) عرض المنتجات بـ Infinite Scroll تلقائي أثناء النزول
+  // 3) إكمال جلب باقي المنتجات في الخلفية دون تعطيل الزبون
+  const all = [], seen = new Set();
+  const qField = 'id,code,title,final_price,category_id,product_images(url,sort_order)';
+  
+  async function fetchFirstBatch() {
+    const r = await sb.from('products').select(qField, { count: 'exact' })
+      .eq('status', 'published').order('created_at', { ascending: false }).order('id')
+      .order('sort_order', { referencedTable: 'product_images' }).limit(3, { referencedTable: 'product_images' })
+      .range(0, 49);
+    if (r.error) return { error: r.error };
+    for (const x of r.data || []) if (!seen.has(x.id)) { seen.add(x.id); all.push(x); }
+    return { count: r.count, error: null };
   }
-  const [p, c] = await Promise.all([
-    allProducts(),
+
+  const [fBatch, c] = await Promise.all([
+    fetchFirstBatch(),
     sb.from('categories').select('id,name,slug').order('sort_order').order('name'),
     FX.ready
   ]);
-  if (p.error || c.error) { grid.innerHTML = empty('تعذر تحميل المنتجات. حاول مرة ثانية.'); return; }
+  if (fBatch.error || c.error) { grid.innerHTML = empty('تعذر تحميل المنتجات. حاول مرة ثانية.'); return; }
 
-  const all = p.data, cats = c.data;
-  let path = [], q = '', sort = $('#sort').value, imgScores = null;   // path: الفئات المختارة من الرئيسية للفرعية · sort: الأحدث / السعر تصاعدي / تنازلي
+  const cats = c.data;
+  let path = [], q = '', sort = $('#sort').value, imgScores = null;
+  let dispLimit = 40; // عدد البطاقات المعروضة بالصفحة، تتوسع تلقائياً مع النزول
+
+  // جلب باقي المنتجات في الخلفية بدفعات سريعة لتكون جاهزة للبحث والفلترة
+  (async function loadBackground(totalCount) {
+    if (!totalCount || all.length >= totalCount) return;
+    for (let from = all.length; from < totalCount; from += 1000) {
+      const r = await sb.from('products').select(qField)
+        .eq('status', 'published').order('created_at', { ascending: false }).order('id')
+        .order('sort_order', { referencedTable: 'product_images' }).limit(3, { referencedTable: 'product_images' })
+        .range(from, from + 999);
+      if (r.error || !r.data || !r.data.length) break;
+      for (const x of r.data) if (!seen.has(x.id)) { seen.add(x.id); all.push(x); }
+    }
+  })(fBatch.count);
 
   // فئات شجرية مثل شي إن: الـ slug «t-3631-1765-…» = مسار التصنيف، والأب = أقرب مسار أقصر موجود
   const bySlug = new Map(cats.map(x => [x.slug, x]));
@@ -127,13 +140,24 @@
       const k = sort === 'asc' ? 1 : -1, pr = x => x.final_price == null ? NaN : Number(x.final_price);
       list.sort((a, b) => { const x = pr(a), y = pr(b); return isNaN(x) ? (isNaN(y) ? 0 : 1) : isNaN(y) ? -1 : (x - y) * k; });
     }
-    grid.innerHTML = list.length ? list.map(x => {
+    const visible = list.slice(0, dispLimit);
+    grid.innerHTML = visible.length ? visible.map(x => {
       const im = imgOf(x.product_images);
       return `<a class="item" href="product.html?c=${encodeURIComponent(x.code)}">
         <div class="ph">${img(im && im.url, x.title)}<span class="tag">${esc(x.code)}</span></div>
         <h3>${esc(x.title)}</h3><p class="pr"><bdi>${showPrice(x.final_price)}</bdi></p></a>`;
     }).join('') : empty(all.length ? 'لا توجد منتجات مطابقة.' : 'لا توجد منتجات بعد.');
   }
+
+  // تمرير لا نهائي ذكي: تحميل دفعة إضافية من المنتجات فور اقتراب الزبون من نهاية الصفحة
+  window.addEventListener('scroll', () => {
+    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 600) {
+      if (dispLimit < all.length) {
+        dispLimit += 30;
+        render();
+      }
+    }
+  }, { passive: true });
   $('#chips').addEventListener('click', e => {
     const b = e.target.closest('[data-cat]'); if (!b) return;
     const d = +b.dataset.depth, id = b.dataset.cat;
@@ -340,6 +364,7 @@
       if (Array.isArray(st.path)) path = st.path;
       if (typeof st.q === 'string') { q = st.q; $('#q').value = q; }
       if (typeof st.sort === 'string') { sort = st.sort; $('#sort').value = sort; }
+      if (st.dispLimit) dispLimit = Math.max(dispLimit, st.dispLimit);
       chips(); render();
       const targetY = parseInt(st.scrollY, 10) || 0;
       setTimeout(() => { window.scrollTo(0, targetY); }, 10);
@@ -349,7 +374,7 @@
   grid.addEventListener('click', e => {
     if (e.target.closest('a.item')) {
       const state = {
-        path, q, sort,
+        path, q, sort, dispLimit,
         scrollY: window.scrollY || window.pageYOffset || 0
       };
       sessionStorage.setItem(STATE_KEY, JSON.stringify(state));
