@@ -16,13 +16,15 @@ window.CONFIG = {
 window.buildWhatsAppLink = function (items) {
   // قيمة بتبلش برمز (مثل «#5») ← علامة اتجاه مخفية حتى ما تنقلب «5#» جنب الكلام العربي
   const v = x => /^[^\p{L}\p{N}]/u.test(x) ? "\u200E" + x : x;
+  const base = (typeof location !== 'undefined' && location.origin) ? location.origin : "https://lymar-store.netlify.app";
   const lines = ["طلب جديد:", ""];
   let total = 0;
   items.forEach((it, i) => {
     const sub = lineTotal(it.price, it.qty);
     total += sub;
+    const url = `${base}/product.html?c=${encodeURIComponent(it.code)}`;
     lines.push(
-      `${i + 1}) كود: ${it.code}` +
+      `${i + 1}) الرابط: ${url}` +
       (it.color ? ` | اللون: ${v(it.color)}` : "") +
       (it.size ? ` | المقاس: ${v(it.size)}` : "") +
       (it.model ? ` | ${it.modelName || "نوع الموديلات"}: ${v(it.model)}` : "") +
