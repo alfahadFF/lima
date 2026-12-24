@@ -41,7 +41,11 @@
 
     <div id="t-products">
       <div class="tools"><input class="in" id="q" type="search" placeholder="ابحث بالكود أو الاسم" aria-label="بحث">
-        <div><button class="btn sm ghost" id="refresh" type="button">تحديث المنتجات من شي إن</button> <span class="muted" id="refresh-msg"></span></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button class="btn sm" id="apply-all-markup" type="button" style="background:var(--rose);color:#fff">تطبيق الزيادة (0.85$) على كل المنتجات</button>
+          <button class="btn sm ghost" id="refresh" type="button">تحديث المنتجات من شي إن</button>
+          <span class="muted" id="refresh-msg"></span>
+        </div>
         <div class="muted" id="fx-msg">سعر الدولار: جاري الجلب…</div></div>
       <div id="plist"></div>
     </div>
@@ -91,7 +95,7 @@
         <div class="field"><label for="f-price">سعر شي إن ($)</label><input class="in" id="f-price" type="number" step="0.01" min="0" inputmode="decimal"></div>
       </div>
       <div class="two">
-        <div class="field"><label for="f-margin">الزيادة الثابتة ($)</label><input class="in" id="f-margin" type="number" step="0.01" min="0" inputmode="decimal" value="1.00"></div>
+        <div class="field"><label for="f-margin">الزيادة الثابتة ($)</label><input class="in" id="f-margin" type="number" step="0.01" min="0" inputmode="decimal" value="0.85"></div>
         <div class="field"><label for="f-final">سعر البيع</label><input class="in" id="f-final" readonly></div>
       </div>
       <p class="muted" id="f-calc" style="margin:-4px 0 14px"></p>
@@ -331,10 +335,15 @@ const oldAdd = p => OLD_ADDS.find(a => Math.abs(addOf(p) - a) < 0.015);   // ±�
 const oldMarkup = p => Number(p.shein_price) > 0 && p.final_price != null && Math.abs(addOf(p) - MARKUP) > 0.004
   && (oldAdd(p) != null || Number(p.margin_percent) === 30);
 const markupTried = new Set();   // كل منتج مرة وحدة بكل فتحة (لو فشل ما منعيد بحلقة)
-async function applyMarkup() {
-  const list = products.filter(p => oldMarkup(p) && !markupTried.has(p.id));
-  if (!list.length) return;
+async function applyMarkup(forceAll = false) {
+  const list = products.filter(p => (forceAll ? (Number(p.shein_price) > 0 && Math.abs(addOf(p) - MARKUP) > 0.004) : oldMarkup(p)) && (forceAll || !markupTried.has(p.id)));
+  if (!list.length) {
+    if (forceAll) toast('جميع المنتجات بالمتجر محدثة بالزيادة الجديدة (' + MARKUP.toFixed(2) + '$) ✓');
+    return;
+  }
   list.forEach(p => markupTried.add(p.id));
+  const btn = $('#apply-all-markup');
+  if (btn) { btn.disabled = true; btn.textContent = 'جاري التعديل...'; }
   const bad = [];
   for (const p of list) {
     try {
@@ -346,20 +355,20 @@ async function applyMarkup() {
       let { data, error } = await write();
       if (error && error.code === '22P02' && /integer/i.test(error.message || '')) { row.margin_percent = Math.round(row.margin_percent); ({ data, error } = await write()); }
       if (error) throw error;
-      // قاعدة البيانات قرّبت لغير «سعر شي إن + الزيادة» (نادر، فوق 100$) ← السعر الصحيح على الخيارات
       const off = data && data.final_price != null && Math.abs(data.final_price - want) > 0.004;
       const vs = old.map(v => {
-        const src = v.price_override == null ? null : r2(v.price_override - m0);   // سعر الخيار بشي إن
+        const src = v.price_override == null ? null : r2(v.price_override - m0);
         const o = src != null && Math.abs(src - price) > 0.005 ? r2(src + MARKUP) : off ? want : null;
         return { product_id: p.id, color: v.color, size: v.size, in_stock: v.in_stock, price_override: o };
       });
-      if (vs.some((v, i) => v.price_override !== old[i].price_override)) {   // نفس طريقة الحفظ: حذف وإدخال الخيارات
+      if (vs.some((v, i) => v.price_override !== old[i].price_override)) {
         r = await sb.from('product_variants').delete().eq('product_id', p.id); if (r.error) throw r.error;
         r = await sb.from('product_variants').insert(vs); if (r.error) throw r.error;
       }
     } catch (e) { bad.push(p.code + ' (' + (e.message || 'فشل') + ')'); }
   }
-  toast('صارت الزيادة ' + MARKUP.toFixed(2) + '$ على ' + (list.length - bad.length) + ' منتج' + (bad.length ? ' — ما تحدّث: ' + bad.join('، ') : ' ✓'));
+  if (btn) { btn.disabled = false; btn.textContent = 'تطبيق الزيادة (' + MARKUP.toFixed(2) + '$) على كل المنتجات'; }
+  toast('تم تعديل ' + (list.length - bad.length) + ' منتج لتصبح الزيادة ' + MARKUP.toFixed(2) + '$ (60 قرش)' + (bad.length ? ' — ما تحدّث: ' + bad.join('، ') : ' ✓'));
   await loadProducts();
 }
 function drawProducts() {
@@ -870,6 +879,10 @@ async function refreshOne(p) {
   r = await sb.from('product_variants').delete().eq('product_id', p.id); if (r.error) throw r.error;
   r = await sb.from('product_variants').insert(vs.map(v => ({ product_id: p.id, ...v }))); if (r.error) throw r.error;
 }
+$('#apply-all-markup').addEventListener('click', async () => {
+  if (!confirm('تطبيق الزيادة الجديدة (0.85$ / 60 قرش) على جميع منتجات المتجر الآن؟')) return;
+  await applyMarkup(true);
+});
 $('#refresh').addEventListener('click', async () => {
   if (editing) return toast('أنهِ تعديل المنتج الحالي أولاً');
   let list = products.filter(p => /^https?:\/\//i.test(p.source_url || '') && Extract.sourceOf(p.source_url) === 'shein');
