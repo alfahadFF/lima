@@ -40,6 +40,20 @@
     </nav>
 
     <div id="t-products">
+      <div id="stats-panel" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:8px 0 16px;padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:16px">
+        <div style="text-align:center">
+          <div style="font-size:1.4rem;font-weight:700;color:var(--ink)" id="st-views">—</div>
+          <div class="muted" style="font-size:.85rem;margin-top:2px">إجمالي الزيارات</div>
+        </div>
+        <div style="text-align:center">
+          <div style="font-size:1.4rem;font-weight:700;color:var(--rose)" id="st-users">—</div>
+          <div class="muted" style="font-size:.85rem;margin-top:2px">الزوار الفعليين</div>
+        </div>
+        <div style="text-align:center">
+          <div style="font-size:1.4rem;font-weight:700;color:#2e7d32" id="st-installs">—</div>
+          <div class="muted" style="font-size:.85rem;margin-top:2px">تثبيتات التطبيق</div>
+        </div>
+      </div>
       <div class="tools"><input class="in" id="q" type="search" placeholder="ابحث بالكود أو الاسم" aria-label="بحث">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <button class="btn sm" id="apply-all-markup" type="button" style="background:var(--rose);color:#fff">تطبيق الزيادة (0.85$) على كل المنتجات</button>
@@ -221,7 +235,22 @@ $('#lf').addEventListener('submit', async e => {
 });
 $('#out').addEventListener('click', () => sb.auth.signOut());
 
-async function boot() { await loadCats(); await loadProducts(); resetForm(); tab('products'); }
+async function loadStats() {
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session) return;
+    const r = await fetch('/.netlify/functions/stats', {
+      headers: { Authorization: 'Bearer ' + session.access_token }
+    });
+    const j = await r.json();
+    if (j && j.ok) {
+      $('#st-views').textContent = Number(j.total_views || 0).toLocaleString('en-US');
+      $('#st-users').textContent = Number(j.unique_visitors || 0).toLocaleString('en-US');
+      $('#st-installs').textContent = Number(j.installs || 0).toLocaleString('en-US');
+    }
+  } catch (e) {}
+}
+async function boot() { await loadCats(); await loadProducts(); loadStats(); resetForm(); tab('products'); }
 function tab(n) {
   ['products', 'form', 'cats'].forEach(t => {
     $('#t-' + t).hidden = t !== n;

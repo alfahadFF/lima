@@ -119,14 +119,41 @@ function renderHeader() {
   renderBadge(); renderInstall();
 }
 
+// تسجيل إحصائيات الزيارات والتثبيتات للمدير
+function reportStat(type) {
+  try {
+    let vid = store.get('sl_vid');
+    if (!vid) {
+      vid = 'v_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+      store.set('sl_vid', vid);
+    }
+    fetch('/.netlify/functions/stats', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type, vid }),
+      keepalive: true
+    }).catch(() => {});
+  } catch (e) {}
+}
+// تسجيل الزيارة فور تحميل الصفحة
+if (!location.pathname.includes('alfa.html')) {
+  setTimeout(() => reportStat('view'), 1200);
+}
+
 // تثبيت كتطبيق (أندرويد/كروم). على آيفون: مشاركة ثم "إضافة إلى الشاشة الرئيسية"
 let deferredInstall = null;
 function renderInstall() { const b = $('#install'); if (b) b.hidden = !deferredInstall; }
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; renderInstall(); });
-window.addEventListener('appinstalled', () => { deferredInstall = null; renderInstall(); });
+window.addEventListener('appinstalled', () => {
+  deferredInstall = null; renderInstall();
+  reportStat('install');
+});
 document.addEventListener('click', async e => {
   if (e.target.id !== 'install' || !deferredInstall) return;
-  deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; renderInstall();
+  deferredInstall.prompt();
+  const choice = await deferredInstall.userChoice;
+  if (choice && choice.outcome === 'accepted') reportStat('install');
+  deferredInstall = null; renderInstall();
 });
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 function renderBadge() {
