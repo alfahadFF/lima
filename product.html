@@ -35,6 +35,13 @@
     .select('id,code,title,description,final_price,product_images(url,sort_order),product_variants(id,color,size,price_override,in_stock)')
     .eq('code', code).maybeSingle(), FX.ready]);
   if (error || !p) { root.innerHTML = empty('المنتج غير موجود أو غير متاح حالياً.'); return; }
+  // إذا كانت جميع خيارات المنتج نافدة بالكامل من المخزون، يُخفى المنتج تلقائياً
+  const allOut = (p.product_variants || []).length > 0 && (p.product_variants || []).every(v => v.in_stock === false);
+  if (allOut) {
+    sb.from('products').update({ status: 'hidden' }).eq('id', p.id).then(() => {}).catch(() => {});
+    root.innerHTML = empty('عذراً، نفدت كمية هذا المنتج وغير متوفر حالياً.');
+    return;
+  }
 
   document.title = p.title + ' | ' + CONFIG.STORE_NAME;
   const imgs = (p.product_images || []).slice().sort((a, b) => a.sort_order - b.sort_order).map(i => imgTag(i.url))

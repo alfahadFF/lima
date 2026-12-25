@@ -891,10 +891,18 @@ async function refreshOne(p) {
   const cur = String(j.currency || 'USD').toUpperCase();
   if (cur !== 'USD' && cur !== 'JOD') throw new Error('السعر مش بالدولار ولا بالدينار');
   if (cur === 'JOD') j = Object.assign({}, j, { price: usdOfJod(j.price), skus: (j.skus || []).map(v => Object.assign({}, v, { price: v.price == null ? null : usdOfJod(v.price) })) });
+  // فحص ما إذا كان المنتج محذوفاً أو نفد بالكامل من شي إن ← إخفاؤه تلقائياً
+  const allSoldOut = (j.skus && j.skus.length > 0 && j.skus.every(v => v.inStock === false)) ||
+                     (j.inStock && j.inStock.length === 0 && j.soldOut && j.soldOut.length > 0);
+  if (allSoldOut) {
+    await sb.from('products').update({ status: 'hidden' }).eq('id', p.id);
+    return { soldOut: true };
+  }
+
   const imgs = tagImages(j);
   if (!imgs.length) throw new Error('بلا صور');
   const price = j.price, want = r2(price + MARKUP), vs = importVariants(j, price, MARKUP);
-  const row = { shein_price: price, margin_percent: percentFor(price, MARKUP) };
+  const row = { shein_price: price, margin_percent: percentFor(price, MARKUP), status: 'published' };
   if ((j.categories || []).length) row.category_id = await ensureCatPath(j.categories);
   const desc = withColorTitles(p.description, j.colorTitles);   // أسماء الألوان من شي إن (الوصف نفسه متل ما هو)
   if (desc !== String(p.description || '').trim()) row.description = desc || null;
@@ -949,6 +957,43 @@ $('#del').addEventListener('click', async () => {
   if (error) return toast(error.message);
   await loadProducts(); resetForm(); tab('products');
 });
+
+/* ---------- الفحص الخلفي التلقائي للمخزون (حماية وإخفاء المنتجات النافدة تلقائياً) ----------
+   يفحص كل فترة دفعة صغيرة بهدوء وتأني حتى لا ينحظر الموقع من شي إن، وإذا نفد المنتج يُخفى تلقائياً */
+let autoCheckRunning = false;
+async function runAutoStockCheck() {
+  if (autoCheckRunning || editing) return;
+  const sheinProds = products.filter(p => p.status === 'published' && /^https?:\/\//i.test(p.source_url || '') && Extract.sourceOf(p.source_url) === 'shein');
+  if (!sheinProds.length) return;
+  autoCheckRunning = true;
+  try {
+    const BATCH_SIZE = 5;
+    const lastIdx = parseInt(localStorage.getItem('sl_stock_chk_idx') || '0', 10) % sheinProds.length;
+    const chunk = sheinProds.slice(lastIdx, lastIdx + BATCH_SIZE);
+    localStorage.setItem('sl_stock_chk_idx', String((lastIdx + BATCH_SIZE) % sheinProds.length));
+    for (const p of chunk) {
+      try {
+        const j = await fetchImport(p.source_url);
+        if (j && j.ok) {
+          const allOut = (j.skus && j.skus.length > 0 && j.skus.every(v => v.inStock === false)) ||
+                         (j.inStock && j.inStock.length === 0 && j.soldOut && j.soldOut.length > 0);
+          if (allOut) {
+            await sb.from('products').update({ status: 'hidden' }).eq('id', p.id);
+            p.status = 'hidden';
+            drawProducts();
+          }
+        }
+      } catch (err) {}
+      await new Promise(r => setTimeout(r, 4000)); // فاصل زمني 4 ثوانٍ بين كل منتج لسلامة الحساب
+    }
+  } catch (e) {} finally {
+    autoCheckRunning = false;
+  }
+}
+// تشغيل الفحص الخلفي الهادئ كل 3 دقائق
+setInterval(runAutoStockCheck, 180000);
+setTimeout(runAutoStockCheck, 10000);
+
 </script>
 <script src="alfa-bulk.js"></script>
 </body>
