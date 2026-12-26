@@ -40,6 +40,17 @@
     </nav>
 
     <div id="t-products">
+      <div id="rates-panel" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:8px 0 12px;padding:12px 16px;background:var(--blush-soft);border:1px solid var(--line);border-radius:16px;align-items:center">
+        <div>
+          <label style="display:block;font-size:.85rem;font-weight:700;color:var(--ink);margin-bottom:4px">سعر صرف الدولار لحظياً ($1 = ل.س)</label>
+          <input class="in" id="rate-usd" type="text" readonly style="font-weight:700;color:var(--rose);background:var(--surface)" value="جاري الجلب…">
+        </div>
+        <div>
+          <label style="display:block;font-size:.85rem;font-weight:700;color:var(--ink);margin-bottom:4px">سعر صرف الدينار الأردني (1 د.أ = ل.س)</label>
+          <input class="in" id="rate-jod" type="text" readonly style="font-weight:700;color:#1565c0;background:var(--surface)" value="جاري الجلب…">
+        </div>
+      </div>
+
       <div id="stats-panel" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:8px 0 16px;padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:16px">
         <div style="text-align:center">
           <div style="font-size:1.4rem;font-weight:700;color:var(--ink)" id="st-views">—</div>
@@ -107,6 +118,10 @@
       <div class="two">
         <div class="field"><label for="f-jod">سعر شي إن (دينار أردني)</label><input class="in" id="f-jod" type="number" step="0.01" min="0" inputmode="decimal"></div>
         <div class="field"><label for="f-price">سعر شي إن ($)</label><input class="in" id="f-price" type="number" step="0.01" min="0" inputmode="decimal"></div>
+      </div>
+      <div class="field">
+        <label for="f-syp-origin" style="color:#b23b68;font-weight:700">السعر الأصلي بالليرة السورية (للتوضيح الداخلي فقط — لا يظهر بالمتجر)</label>
+        <input class="in" id="f-syp-origin" readonly style="background:var(--blush-soft);font-weight:700;color:var(--rose);border-color:var(--rose)" placeholder="—">
       </div>
       <div class="two">
         <div class="field"><label for="f-margin">الزيادة الثابتة ($)</label><input class="in" id="f-margin" type="number" step="0.01" min="0" inputmode="decimal" value="0.85"></div>
@@ -282,6 +297,10 @@ async function loadCats() {
     const t = s => s ? new Date(s).toLocaleString('en-GB', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
     const pct = Math.round((j.margin ?? 0.025) * 1000) / 10;
     const n = v => esc(Math.round(v));   // بدون كسور
+    const jodRateSyp = Math.round(usdOfJod(1) * j.rate);
+    $('#rate-usd').value = `${n(j.rate)} ل.س` + (j.street ? ` (سعر الشارع: ≈${n(j.street)})` : '');
+    $('#rate-jod').value = `${n(jodRateSyp)} ل.س (${usdOfJod(1).toFixed(2)}$)`;
+    calcFinal();
     $('#fx-msg').innerHTML = `سعر الدولار بالمتجر: <b>${n(j.rate)} ل.س</b> (سعر الشارع ≈${n(j.anchor)} + هامش ${pct}%، ثابت من ${esc(t(j.since))})<br>`
       + `سعر الشارع الآن: ${j.street ? '≈' + n(j.street) : 'ما وصل — السعر الثابت شغال'} — بيتغير لحاله إذا صار فوق ${n(j.up)} أو تحت ${n(j.down)} — مثال: $10 = ${fmtSyp(sypOf(10))}`
       + (j.stateless ? '<br>⚠ الثبات مش شغال حاليًا (ذاكرة Netlify) — السعر = الشارع + الهامش' : '');
@@ -437,6 +456,13 @@ $('#plist').addEventListener('click', async e => {
 function calcFinal() {
   const p = parseFloat($('#f-price').value) || 0, m = parseFloat($('#f-margin').value) || 0, f = r2(p + m);
   $('#f-final').value = money(f);
+  // حساب السعر الأصلي بالليرة السورية للتوضيح
+  if (p > 0) {
+    const sypVal = sypOf(p);
+    $('#f-syp-origin').value = fmtSyp(sypVal) + ' (سعر شي إن الأصلي قبل الزيادة)';
+  } else {
+    $('#f-syp-origin').value = '';
+  }
   // المعادلة بالأرقام: الدينار ← الدولار ← + الزيادة الثابتة = سعر البيع
   const j = parseFloat($('#f-jod').value), b = x => '<bdi>' + esc(x) + '</bdi>';
   $('#f-calc').innerHTML = 'الدولار = الدينار ÷ ' + JOD_PER_USD + (p > 0
@@ -477,7 +503,7 @@ function setModelName(n) { modelName = n || OPT3_NAME; $('#f-models-l').textCont
 function resetForm() {
   editing = null; variants = []; fieldsDirty = false;
   // نمرّ على العناصر الموجودة فقط — أي حقل محذوف لا يوقف الدالة
-  ['f-title', 'f-url', 'f-jod', 'f-price', 'f-desc', 'f-images', 'f-colors', 'f-sizes', 'f-models', 'imp-html', 'one']
+  ['f-title', 'f-url', 'f-jod', 'f-price', 'f-syp-origin', 'f-desc', 'f-images', 'f-colors', 'f-sizes', 'f-models', 'imp-html', 'one']
     .forEach(id => { const el = $('#' + id); if (el) el.value = ''; });
   $('#f-margin').value = MARKUP.toFixed(2); setAutoCat(null); $('#f-cat').value = ''; setModelName(OPT3_NAME);
   $('#ftitle').textContent = 'منتج جديد'; $('#tabform').textContent = 'منتج جديد'; $('#del').hidden = true;
