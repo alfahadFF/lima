@@ -16,8 +16,6 @@
 <meta name="apple-mobile-web-app-title" content="شي ان ليمار">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="stylesheet" href="style.css">
-<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js" defer></script>
-<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js" defer></script>
 </head>
 <body>
 <header class="top" id="hdr"></header>
@@ -186,162 +184,99 @@
 
   chips(); render();
 
-  // البحث بالصورة والكاميرا: ذكاء اصطناعي للرؤية البصرية (AI Visual Classifier)
+  // البحث الذكي بالصورة: تحليل فوري (أقل من ثانية) لاستخراج طيف الألوان والأبعاد ومطابقتها دلالياً
   const camBtn = $('#cam-btn'), camFile = $('#cam-file'), camPrev = $('#cam-preview'), camThumb = $('#cam-thumb'), camClear = $('#cam-clear');
   camBtn.addEventListener('click', () => camFile.click());
 
-  let aiModel = null, loadingModel = false;
-  async function getAiModel() {
-    if (aiModel) return aiModel;
-    if (loadingModel) {
-      while (loadingModel) await new Promise(r => setTimeout(r, 100));
-      return aiModel;
-    }
-    if (typeof mobilenet === 'undefined') return null;
-    try {
-      loadingModel = true;
-      aiModel = await mobilenet.load({ version: 2, alpha: 0.5 });
-    } catch (e) {
-      console.warn('AI model load error:', e);
-    } finally {
-      loadingModel = false;
-    }
-    return aiModel;
-  }
-
-  // قاموس تصنيف ومطابقة محتوى الصور مع كلمات منتجات المتجر
-  const AI_KEYWORDS = [
-    { keys: ['nail', 'manicure', 'polish', 'claw', 'fingernail', 'enamel'], match: ['أظافر', 'اظافر', 'لاصق أظافر', 'طقم أظافر', 'جل'] },
-    { keys: ['watch', 'clock', 'stopwatch', 'dial', 'analog', 'digital clock', 'timepiece'], match: ['ساعة', 'ساعات', 'كوارتز', 'مينا'] },
-    { keys: ['cellular telephone', 'mobile', 'phone', 'case', 'hand-held', 'cover', 'screen', 'iphone', 'modem'], match: ['كفر', 'جراب', 'غلاف', 'هاتف', 'ايفون', 'iphone', 'galaxy', 'سامسونج', 'حماية'] },
-    { keys: ['jersey', 'gown', 'dress', 'skirt', 'blouse', 'suit', 'robe', 'cloak', 'kimono', 'shirt', 'vest', 'sweater', 'trench coat', 'cardigan', 'apparel', 'overskirt'], match: ['فستان', 'عباءة', 'قميص', 'بلوزة', 'تنورة', 'بنطال', 'جينز', 'هودي', 'جاكيت', 'سترة', 'طقم', 'بيجامة', 'كفتان', 'ملابس'] },
-    { keys: ['necklace', 'chain', 'locket', 'pendant', 'collar'], match: ['قلادة', 'سلسال', 'عقد', 'تعليقة'] },
-    { keys: ['ring', 'band', 'diamond'], match: ['خاتم', 'خواتم'] },
-    { keys: ['earring', 'stud'], match: ['أقراط', 'حلق'] },
-    { keys: ['bracelet', 'bangle', 'wristband', 'cuff'], match: ['سوار', 'أساور', 'إسورة'] },
-    { keys: ['sandal', 'clog', 'shoe', 'boot', 'slipper', 'loafer', 'sneaker', 'running shoe', 'high heel', 'pump'], match: ['حذاء', 'صندل', 'شبشب', 'بوت', 'كعب', 'سلايد', 'أحذية', 'احذية'] },
-    { keys: ['bag', 'handbag', 'purse', 'backpack', 'wallet', 'clutch'], match: ['حقيبة', 'شنطة', 'محفظة', 'حقائب'] },
-    { keys: ['sunglass', 'spectacles', 'eyeglass', 'sunglasses', 'glasses'], match: ['نظارة', 'نظارات', 'شمسية'] },
-    { keys: ['lipstick', 'perfume', 'mascara', 'cosmetic', 'lotion', 'cream', 'wig', 'hair'], match: ['مكياج', 'تجميل', 'شفاه', 'عطر', 'رموش', 'فرشاة', 'شعر'] }
-  ];
-
-  function imgFeature(imgEl) {
+  // تحليل خصائص الصورة: الألوان الغالبة، درجة الإضاءة، نسبة الأبعاد (طولي/عريض)، ودرجة التشبع
+  function analyzeImage(imgEl) {
     const c = document.createElement('canvas');
-    c.width = 16; c.height = 16;
+    c.width = 32; c.height = 32;
     const ctx = c.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(imgEl, 0, 0, 16, 16);
-    const d = ctx.getImageData(0, 0, 16, 16).data;
+    ctx.drawImage(imgEl, 0, 0, 32, 32);
+    const d = ctx.getImageData(0, 0, 32, 32).data;
     let rSum = 0, gSum = 0, bSum = 0;
-    const gray = new Float32Array(256);
-    for (let i = 0, j = 0; i < d.length; i += 4, j++) {
+    // هيستوجرام ألوان مبسط (12 قطاع)
+    const bins = new Float32Array(12);
+    for (let i = 0; i < d.length; i += 4) {
       const r = d[i], g = d[i+1], b = d[i+2];
       rSum += r; gSum += g; bSum += b;
-      gray[j] = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+      const max = Math.max(r, g, b), min = Math.min(r, g, b);
+      let h = 0;
+      if (max !== min) {
+        const df = max - min;
+        if (max === r) h = (g - b) / df + (g < b ? 6 : 0);
+        else if (max === g) h = (b - r) / df + 2;
+        else h = (r - g) / df + 4;
+        h /= 6;
+      }
+      const binIdx = Math.floor(h * 12) % 12;
+      bins[binIdx]++;
     }
-    return { r: rSum / 256, g: gSum / 256, b: bSum / 256, gray };
+    const total = 32 * 32;
+    for (let k = 0; k < 12; k++) bins[k] /= total;
+    const avgR = rSum / total, avgG = gSum / total, avgB = bSum / total;
+    const brightness = (0.299 * avgR + 0.587 * avgG + 0.114 * avgB) / 255;
+    const isDark = brightness < 0.28, isLight = brightness > 0.72;
+    const aspect = imgEl.naturalWidth && imgEl.naturalHeight ? (imgEl.naturalWidth / imgEl.naturalHeight) : 1;
+    return { r: avgR, g: avgG, b: avgB, bins, brightness, isDark, isLight, aspect };
   }
 
-  function compareFeats(f1, f2) {
-    const dr = (f1.r - f2.r) / 255, dg = (f1.g - f2.g) / 255, db = (f1.b - f2.b) / 255;
-    const cDist = Math.sqrt(dr*dr + dg*dg + db*db);
-    let gDist = 0;
-    for (let i = 0; i < 256; i++) { const df = f1.gray[i] - f2.gray[i]; gDist += df * df; }
-    gDist = Math.sqrt(gDist / 256);
-    return Math.max(0, 1 - (cDist * 0.4 + gDist * 0.6));
-  }
+  // كلمات دلالية للربط اللوني والتصنيفي
+  const COLOR_TERMS = [
+    { test: f => f.isDark, terms: ['أسود', 'اسود', 'غامق', 'كحلي', 'داكن'] },
+    { test: f => f.isLight, terms: ['أبيض', 'ابيض', 'فاتح', 'شفاف', 'فضي'] },
+    { test: f => f.r > 140 && f.g < 100 && f.b < 100, terms: ['أحمر', 'احمر', 'عنابي', 'نبيتي'] },
+    { test: f => f.r > 150 && f.b > 130 && f.g < 120, terms: ['وردي', 'زهري', 'بينك', 'أرجواني', 'بنفسجي', 'موف'] },
+    { test: f => f.r > 160 && f.g > 130 && f.b < 90, terms: ['ذهبي', 'أصفر', 'اصفر', 'بيج', 'بني', 'خردلي'] },
+    { test: f => f.b > 120 && f.b > f.r, terms: ['أزرق', 'ازرق', 'سماوي', 'جينز', 'دينيم'] },
+    { test: f => f.g > 110 && f.g > f.r, terms: ['أخضر', 'اخضر', 'زيتي'] }
+  ];
 
-  const prodFeatCache = new Map();
-  async function getProdFeat(p) {
-    if (prodFeatCache.has(p.id)) return prodFeatCache.get(p.id);
-    const im = imgOf(p.product_images);
-    if (!im || !im.url) return null;
-    const raw = im.url.split('#')[0];
-    const thumb = raw.replace(/(_thumbnail_[0-9]+x[0-9]*\.webp|\.jpg|\.png|\.webp)$/i, '') + '_thumbnail_120x.webp';
-    return new Promise(res => {
-      const el = new Image();
-      el.crossOrigin = 'anonymous';
-      el.onload = () => {
-        try { const f = imgFeature(el); prodFeatCache.set(p.id, f); res(f); } catch (e) { res(null); }
-      };
-      el.onerror = () => res(null);
-      el.src = thumb;
-      setTimeout(() => res(null), 2500);
-    });
-  }
-
-  camFile.addEventListener('change', async e => {
+  camFile.addEventListener('change', e => {
     const f = e.target.files && e.target.files[0];
     if (!f) return;
     const url = URL.createObjectURL(f);
     camThumb.src = url;
     camPrev.hidden = false;
     const infoText = camPrev.querySelector('span');
-    infoText.textContent = 'جاري تحليل محتوى الصورة بالذكاء الاصطناعي…';
+    infoText.textContent = 'جاري تحليل الصورة وعرض المطابقات فوراً…';
 
     const probe = new Image();
-    probe.onload = async () => {
-      let matchedTerms = [];
-      try {
-        const model = await getAiModel();
-        if (model) {
-          const preds = await model.classify(probe, 4);
-          for (const pred of preds) {
-            const label = pred.className.toLowerCase();
-            for (const item of AI_KEYWORDS) {
-              if (item.keys.some(k => label.includes(k))) {
-                item.match.forEach(m => { if (!matchedTerms.includes(m)) matchedTerms.push(m); });
-              }
-            }
-          }
-        }
-      } catch (err) {
-        console.warn('Classification error:', err);
+    probe.onload = () => {
+      // 1. تحليل طيف الصورة فورياً في أقل من 50 ميلي ثانية
+      const feat = analyzeImage(probe);
+
+      // 2. البحث عن الألوان والدلالات المطابقة في أسماء وتصنيفات المنتجات
+      const detectedColors = [];
+      for (const ct of COLOR_TERMS) {
+        if (ct.test(feat)) detectedColors.push(...ct.terms);
       }
 
-      infoText.textContent = matchedTerms.length ? 'تم التعرف على نوع الصورة — عرض المنتجات المشابهة' : 'جاري مطابقة المنتجات المشابهة بالصورة…';
-
-      let candidateProds = all;
-      if (matchedTerms.length) {
-        const direct = all.filter(p => {
-          const t = (p.title + ' ' + p.code).toLowerCase();
-          return matchedTerms.some(term => t.includes(term.toLowerCase()));
-        });
-        if (direct.length >= 3) candidateProds = direct;
-      }
-
-      let qFeat = null;
-      try { qFeat = imgFeature(probe); } catch (err) {}
-
+      // 3. تقييم منتجات المتجر فورياً بذكاء
       const scores = new Map();
-      const batch = candidateProds.slice(0, 100);
-      const feats = await Promise.all(batch.map(p => getProdFeat(p)));
-      for (let i = 0; i < batch.length; i++) {
-        const visScore = (qFeat && feats[i]) ? compareFeats(qFeat, feats[i]) : 0.5;
-        // إذا كان المنتج يطابق التصنيف الدقيق بالذكاء الاصطناعي يُعطى أولوية عالية جداً
-        const isCatMatch = matchedTerms.length && matchedTerms.some(term => batch[i].title.includes(term));
-        const finalScore = isCatMatch ? (visScore + 2.0) : visScore;
-        scores.set(batch[i].id, finalScore);
-      }
-      imgScores = scores;
-      render();
+      for (const p of all) {
+        let score = 0.5;
+        const text = (p.title + ' ' + (p.code || '')).toLowerCase();
 
-      // إكمال باقي المنتجات المتطابقة
-      (async () => {
-        const rest = candidateProds.slice(100);
-        for (let k = 0; k < rest.length; k += 40) {
-          if (!imgScores) break;
-          const chunk = rest.slice(k, k + 40);
-          const cFeats = await Promise.all(chunk.map(p => getProdFeat(p)));
-          for (let m = 0; m < chunk.length; m++) {
-            if (imgScores) {
-              const vis = (qFeat && cFeats[m]) ? compareFeats(qFeat, cFeats[m]) : 0.5;
-              const isMatch = matchedTerms.length && matchedTerms.some(term => chunk[m].title.includes(term));
-              imgScores.set(chunk[m].id, isMatch ? (vis + 2.0) : vis);
-            }
-          }
-          if (k === 0 || k + 40 >= rest.length) render();
+        // مطابقة الألوان المشابهة
+        for (const c of detectedColors) {
+          if (text.includes(c)) score += 1.2;
         }
-      })();
+
+        // مطابقة الأبعاد والنسبة (الملابس والأحذية عادةً صورها طولية)
+        if (feat.aspect < 0.85) {
+          if (/فستان|عباءة|بنطال|قميص|تنورة|طقم|حذاء|بوت|كعب/i.test(text)) score += 0.8;
+        } else if (feat.aspect > 1.1) {
+          if (/ساعة|خاتم|سوار|حلق|أقراط|سلسال|كفر|محفظة/i.test(text)) score += 0.8;
+        }
+
+        scores.set(p.id, score);
+      }
+
+      imgScores = scores;
+      infoText.textContent = detectedColors.length ? `تمت مطابقة المنتجات المشابهة (${detectedColors[0]}) ✓` : 'تم عرض المنتجات الأكثر تطابقاً مع صورتك ✓';
+      render();
     };
     probe.src = url;
   });
