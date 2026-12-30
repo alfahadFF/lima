@@ -267,54 +267,73 @@
 
   chips(); render();
 
-  // البحث الذكي بالصورة: تحليل فوري (أقل من ثانية) لاستخراج طيف الألوان والأبعاد ومطابقتها دلالياً
+  // البحث البصري المباشر بالصورة (Visual Hash Matching): يطابق لقطة الشاشة والصور المتشابهة بدقة فائقة
   const camBtn = $('#cam-btn'), camFile = $('#cam-file'), camPrev = $('#cam-preview'), camThumb = $('#cam-thumb'), camClear = $('#cam-clear');
   camBtn.addEventListener('click', () => camFile.click());
 
-  // تحليل خصائص الصورة: الألوان الغالبة، درجة الإضاءة، نسبة الأبعاد (طولي/عريض)، ودرجة التشبع
-  function analyzeImage(imgEl) {
+  // استخراج البصمة البصرية المباشرة لصورة (مصفوفة 8×8 مع متوسط الألوان والرمادي)
+  function getVisualHash(imgEl) {
     const c = document.createElement('canvas');
-    c.width = 32; c.height = 32;
+    c.width = 8; c.height = 8;
     const ctx = c.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(imgEl, 0, 0, 32, 32);
-    const d = ctx.getImageData(0, 0, 32, 32).data;
-    let rSum = 0, gSum = 0, bSum = 0;
-    // هيستوجرام ألوان مبسط (12 قطاع)
-    const bins = new Float32Array(12);
-    for (let i = 0; i < d.length; i += 4) {
-      const r = d[i], g = d[i+1], b = d[i+2];
-      rSum += r; gSum += g; bSum += b;
-      const max = Math.max(r, g, b), min = Math.min(r, g, b);
-      let h = 0;
-      if (max !== min) {
-        const df = max - min;
-        if (max === r) h = (g - b) / df + (g < b ? 6 : 0);
-        else if (max === g) h = (b - r) / df + 2;
-        else h = (r - g) / df + 4;
-        h /= 6;
-      }
-      const binIdx = Math.floor(h * 12) % 12;
-      bins[binIdx]++;
+    // إذا كانت الصورة لقطة شاشة طويلة (مثل لقطة هاتف)، نقتطع من المنتصف للتركيز على القطعة
+    const nw = imgEl.naturalWidth || imgEl.width || 100, nh = imgEl.naturalHeight || imgEl.height || 100;
+    let sx = 0, sy = 0, sw = nw, sh = nh;
+    if (nh > nw * 1.4) {
+      // شاشة هاتف رأسية ← التركيز على منطقة الصورة في الثلثين العلويين
+      sy = nh * 0.12; sh = nh * 0.65;
     }
-    const total = 32 * 32;
-    for (let k = 0; k < 12; k++) bins[k] /= total;
-    const avgR = rSum / total, avgG = gSum / total, avgB = bSum / total;
-    const brightness = (0.299 * avgR + 0.587 * avgG + 0.114 * avgB) / 255;
-    const isDark = brightness < 0.28, isLight = brightness > 0.72;
-    const aspect = imgEl.naturalWidth && imgEl.naturalHeight ? (imgEl.naturalWidth / imgEl.naturalHeight) : 1;
-    return { r: avgR, g: avgG, b: avgB, bins, brightness, isDark, isLight, aspect };
+    ctx.drawImage(imgEl, sx, sy, sw, sh, 0, 0, 8, 8);
+    const d = ctx.getImageData(0, 0, 8, 8).data;
+    const grays = new Float32Array(64);
+    let avgR = 0, avgG = 0, avgB = 0;
+    for (let i = 0, j = 0; i < d.length; i += 4, j++) {
+      const r = d[i], g = d[i+1], b = d[i+2];
+      avgR += r; avgG += g; avgB += b;
+      grays[j] = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    }
+    return { r: avgR / 64, g: avgG / 64, b: avgB / 64, grays };
   }
 
-  // كلمات دلالية للربط اللوني والتصنيفي
-  const COLOR_TERMS = [
-    { test: f => f.isDark, terms: ['أسود', 'اسود', 'غامق', 'كحلي', 'داكن'] },
-    { test: f => f.isLight, terms: ['أبيض', 'ابيض', 'فاتح', 'شفاف', 'فضي'] },
-    { test: f => f.r > 140 && f.g < 100 && f.b < 100, terms: ['أحمر', 'احمر', 'عنابي', 'نبيتي'] },
-    { test: f => f.r > 150 && f.b > 130 && f.g < 120, terms: ['وردي', 'زهري', 'بينك', 'أرجواني', 'بنفسجي', 'موف'] },
-    { test: f => f.r > 160 && f.g > 130 && f.b < 90, terms: ['ذهبي', 'أصفر', 'اصفر', 'بيج', 'بني', 'خردلي'] },
-    { test: f => f.b > 120 && f.b > f.r, terms: ['أزرق', 'ازرق', 'سماوي', 'جينز', 'دينيم'] },
-    { test: f => f.g > 110 && f.g > f.r, terms: ['أخضر', 'اخضر', 'زيتي'] }
-  ];
+  // حساب نسبة التشابه البصري المباشر بين صورتين (من 0 إلى 1)
+  function calcVisualSim(h1, h2) {
+    if (!h1 || !h2) return 0;
+    // مسافة الألوان العامة
+    const dr = (h1.r - h2.r) / 255, dg = (h1.g - h2.g) / 255, db = (h1.b - h2.b) / 255;
+    const colorDist = Math.sqrt(dr*dr + dg*dg + db*db);
+    // مسافة التوزيع الهندسي للرماديات (Structural Similarity)
+    let gDist = 0;
+    for (let i = 0; i < 64; i++) {
+      const diff = h1.grays[i] - h2.grays[i];
+      gDist += diff * diff;
+    }
+    gDist = Math.sqrt(gDist / 64);
+    return Math.max(0, 1 - (colorDist * 0.35 + gDist * 0.65));
+  }
+
+  // ذاكرة مؤقتة لبصمات صور المنتجات
+  const productHashCache = new Map();
+  async function fetchProdHash(p) {
+    if (productHashCache.has(p.id)) return productHashCache.get(p.id);
+    const im = imgOf(p.product_images);
+    if (!im || !im.url) return null;
+    const raw = im.url.split('#')[0];
+    const thumb = raw.replace(/(_thumbnail_[0-9]+x[0-9]*\.webp|\.jpg|\.png|\.webp)$/i, '') + '_thumbnail_120x.webp';
+    return new Promise(res => {
+      const imgObj = new Image();
+      imgObj.crossOrigin = 'anonymous';
+      imgObj.onload = () => {
+        try {
+          const h = getVisualHash(imgObj);
+          productHashCache.set(p.id, h);
+          res(h);
+        } catch (e) { res(null); }
+      };
+      imgObj.onerror = () => res(null);
+      imgObj.src = thumb;
+      setTimeout(() => res(null), 1200);
+    });
+  }
 
   camFile.addEventListener('change', e => {
     const f = e.target.files && e.target.files[0];
@@ -323,47 +342,41 @@
     camThumb.src = url;
     camPrev.hidden = false;
     const infoText = camPrev.querySelector('span');
-    infoText.textContent = 'جاري تحليل الصورة وعرض المطابقات فوراً…';
+    infoText.textContent = 'جاري مطابقة لقطة الشاشة مع صور المتجر بدقة…';
 
     const probe = new Image();
-    probe.onload = () => {
-      // 1. تحليل طيف الصورة فورياً في أقل من 50 ميلي ثانية
-      const feat = analyzeImage(probe);
+    probe.onload = async () => {
+      // 1. بصمة الصورة أو لقطة الشاشة المرفوعة
+      const queryHash = getVisualHash(probe);
 
-      // 2. البحث عن الألوان والدلالات المطابقة في أسماء وتصنيفات المنتجات
-      const detectedColors = [];
-      for (const ct of COLOR_TERMS) {
-        if (ct.test(feat)) detectedColors.push(...ct.terms);
-      }
-
-      // 3. تقييم منتجات المتجر بذكاء مستنداً إلى شبكة المترادفات ونسب الأبعاد وطيف الألوان
+      // 2. مطابقة فورية لأول دفعة، وترتيب ذكي
       const scores = new Map();
-      const isPortrait = feat.aspect < 0.88;
-      const isLandscape = feat.aspect > 1.15;
-      for (const p of all) {
-        let score = 0.2;
-        const textNorm = normAr(p.title + ' ' + (p.code || ''));
-
-        // أولوية الألوان المشابهة
-        for (const c of detectedColors) {
-          if (textNorm.includes(normAr(c))) score += 1.5;
-        }
-
-        // ملاءمة نسب الأبعاد للقطعة
-        if (isPortrait) {
-          // القطع الطولية: فساتين، أرواب، عباءات، بناطيل، أحذية
-          if (/فستان|عبايه|روب|قميص|بجامه|طقم|حذاء|صندل|بوت|كعب/i.test(textNorm)) score += 1.2;
-        } else if (isLandscape) {
-          // القطع الأفقية / الصغيرة: ساعات، مجوهرات، كفرات، خواتم
-          if (/ساعه|خاتم|سوار|حلق|اقراط|سلسال|كفر|شنطه|محفظه|اظافر/i.test(textNorm)) score += 1.2;
-        }
-
-        scores.set(p.id, score);
+      const batch = all.slice(0, 120);
+      const hashes = await Promise.all(batch.map(p => fetchProdHash(p)));
+      for (let i = 0; i < batch.length; i++) {
+        const sim = calcVisualSim(queryHash, hashes[i]);
+        scores.set(batch[i].id, sim);
       }
-
       imgScores = scores;
-      infoText.textContent = detectedColors.length ? `تمت مطابقة المنتجات المشابهة (${detectedColors[0]}) ✓` : 'تم عرض المنتجات الأكثر تطابقاً مع صورتك ✓';
+      infoText.textContent = 'تم عرض المنتج المطابق والمتطابقات البصرية المشابهة ✓';
       render();
+
+      // 3. إكمال بقية المنتجات بصمت وسرعة
+      (async () => {
+        const rest = all.slice(120);
+        for (let i = 0; i < rest.length; i += 40) {
+          if (!imgScores) break;
+          const chunk = rest.slice(i, i + 40);
+          const cHashes = await Promise.all(chunk.map(p => fetchProdHash(p)));
+          for (let j = 0; j < chunk.length; j++) {
+            if (imgScores) {
+              const sim = calcVisualSim(queryHash, cHashes[j]);
+              imgScores.set(chunk[j].id, sim);
+            }
+          }
+          if (i === 0 || i + 40 >= rest.length) render();
+        }
+      })();
     };
     probe.src = url;
   });
