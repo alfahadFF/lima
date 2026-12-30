@@ -24,17 +24,6 @@
   <div class="tools">
         <div class="searchbox">
       <input class="in" id="q" type="search" placeholder="ابحث بالاسم أو بالكود" aria-label="بحث">
-      <button class="cam-btn" id="cam-btn" type="button" aria-label="بحث بالصورة أو الكاميرا" title="بحث بالصورة">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-      </button>
-      <input type="file" id="cam-file" accept="image/*" style="display:none">
-    </div>
-    <div class="img-preview-bar" id="cam-preview" hidden>
-      <div class="cam-info">
-        <img id="cam-thumb" alt="">
-        <span>جاري عرض منتجات مشابهة للصورة</span>
-      </div>
-      <button class="cam-close" id="cam-clear" type="button">إلغاء ✕</button>
     </div>
     <div class="cats" id="chips"></div>
     <div class="viewrow">
@@ -214,10 +203,7 @@
   function render() {
     const cat = path[path.length - 1];
     let list = all.filter(x => (!cat || inside(x.category_id, cat)) && productMatchesQuery(x, q));
-    if (imgScores) {
-      list = list.filter(x => imgScores.has(x.id));
-      list.sort((a, b) => (imgScores.get(b.id) || 0) - (imgScores.get(a.id) || 0));
-    } else if (sort === 'asc' || sort === 'desc') {
+    if (sort === 'asc' || sort === 'desc') {
       const k = sort === 'asc' ? 1 : -1, pr = x => x.final_price == null ? NaN : Number(x.final_price);
       list.sort((a, b) => { const x = pr(a), y = pr(b); return isNaN(x) ? (isNaN(y) ? 0 : 1) : isNaN(y) ? -1 : (x - y) * k; });
     }
@@ -266,149 +252,6 @@
   applyCols(curCols);
 
   chips(); render();
-
-  // البحث البصري المباشر بالصورة (Visual Hash Matching): يطابق لقطة الشاشة والصور المتشابهة بدقة فائقة
-  const camBtn = $('#cam-btn'), camFile = $('#cam-file'), camPrev = $('#cam-preview'), camThumb = $('#cam-thumb'), camClear = $('#cam-clear');
-  camBtn.addEventListener('click', () => camFile.click());
-
-  // استخراج البصمة البصرية الثنائية (dHash 8×8 = 64 بت) + توزيع ألوان دقيق 3×3
-  function getVisualHash(imgEl) {
-    const nw = imgEl.naturalWidth || imgEl.width || 100, nh = imgEl.naturalHeight || imgEl.height || 100;
-    // إذا كانت لقطة شاشة طويلة (جوال): قص حواف الواجهة والتركيز على قلب صورة المنتج
-    let sx = 0, sy = 0, sw = nw, sh = nh;
-    if (nh > nw * 1.25) {
-      sx = nw * 0.05; sw = nw * 0.90;
-      sy = nh * 0.15; sh = nh * 0.60;
-    }
-    // 1. حساب البصمة التدرجية dHash (9x8 بكسل)
-    const c = document.createElement('canvas');
-    c.width = 9; c.height = 8;
-    const ctx = c.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(imgEl, sx, sy, sw, sh, 0, 0, 9, 8);
-    const d = ctx.getImageData(0, 0, 9, 8).data;
-    const gray = new Float32Array(72);
-    for (let i = 0, j = 0; i < d.length; i += 4, j++) {
-      gray[j] = 0.299 * d[i] + 0.587 * d[i+1] + 0.114 * d[i+2];
-    }
-    // مصفوفة 64 بت لتغير التدرج من اليسار لليمين
-    const bits = new Uint8Array(64);
-    for (let row = 0; row < 8; row++) {
-      for (let col = 0; col < 8; col++) {
-        bits[row * 8 + col] = gray[row * 9 + col] > gray[row * 9 + col + 1] ? 1 : 0;
-      }
-    }
-    // 2. شبكة ألوان 3×3 لحفظ توزع الألوان جغرافياً
-    const c3 = document.createElement('canvas');
-    c3.width = 3; c3.height = 3;
-    const ctx3 = c3.getContext('2d', { willReadFrequently: true });
-    ctx3.drawImage(imgEl, sx, sy, sw, sh, 0, 0, 3, 3);
-    const d3 = ctx3.getImageData(0, 0, 3, 3).data;
-    const colors = new Float32Array(27);
-    for (let i = 0, j = 0; i < d3.length; i += 4, j += 3) {
-      colors[j] = d3[i]; colors[j+1] = d3[i+1]; colors[j+2] = d3[i+2];
-    }
-    return { bits, colors };
-  }
-
-  // حساب نسبة التطابق بين بصمتين بصريتين (Hamming Distance + Color Grid)
-  function calcVisualSim(h1, h2) {
-    if (!h1 || !h2) return 0;
-    // مقارنة البصمة الهندسية (أهم مؤشر لتطابق لقطة الشاشة والصور)
-    let matchBits = 0;
-    for (let i = 0; i < 64; i++) {
-      if (h1.bits[i] === h2.bits[i]) matchBits++;
-    }
-    const structSim = matchBits / 64; // من 0 إلى 1 (1 = تطابق هندسي تام)
-
-    // مقارنة شبكة الألوان 3×3
-    let cDiff = 0;
-    for (let i = 0; i < 27; i++) {
-      const df = (h1.colors[i] - h2.colors[i]) / 255;
-      cDiff += df * df;
-    }
-    const colorSim = Math.max(0, 1 - Math.sqrt(cDiff / 27));
-
-    // إذا كان التطابق الهندسي عالياً جداً (مثل لقطة الشاشة)، يعطى وزناً حاسماً
-    return structSim * 0.70 + colorSim * 0.30;
-  }
-
-  // تخزين البصمات مسبقاً في الذاكرة
-  const productHashCache = new Map();
-  async function fetchProdHash(p) {
-    if (productHashCache.has(p.id)) return productHashCache.get(p.id);
-    const im = imgOf(p.product_images);
-    if (!im || !im.url) return null;
-    const raw = im.url.split('#')[0];
-    const thumb = raw.replace(/(_thumbnail_[0-9]+x[0-9]*\.webp|\.jpg|\.png|\.webp)$/i, '') + '_thumbnail_120x.webp';
-    return new Promise(res => {
-      const imgObj = new Image();
-      imgObj.crossOrigin = 'anonymous';
-      imgObj.onload = () => {
-        try {
-          const h = getVisualHash(imgObj);
-          productHashCache.set(p.id, h);
-          res(h);
-        } catch (e) { res(null); }
-      };
-      imgObj.onerror = () => res(null);
-      imgObj.src = thumb;
-      setTimeout(() => res(null), 1000);
-    });
-  }
-
-  camFile.addEventListener('change', e => {
-    const f = e.target.files && e.target.files[0];
-    if (!f) return;
-    const url = URL.createObjectURL(f);
-    camThumb.src = url;
-    camPrev.hidden = false;
-    const infoText = camPrev.querySelector('span');
-    infoText.textContent = 'جاري مطابقة لقطة الشاشة والصورة محلياً…';
-
-    const probe = new Image();
-    probe.onload = async () => {
-      const queryHash = getVisualHash(probe);
-      const scores = new Map();
-
-      // فحص سريع ومباشر على منتجات المتجر
-      const batch = all.slice(0, 120);
-      const hashes = await Promise.all(batch.map(p => fetchProdHash(p)));
-      let bestSim = 0;
-      for (let i = 0; i < batch.length; i++) {
-        const sim = calcVisualSim(queryHash, hashes[i]);
-        if (sim > bestSim) bestSim = sim;
-        scores.set(batch[i].id, sim);
-      }
-      imgScores = scores;
-      infoText.textContent = bestSim > 0.82 ? 'تم العثور على المنتج المطابق بنجاح ✓' : 'تم عرض أقرب المنتجات المشابهة بصرياً';
-      render();
-
-      // إكمال بقية المنتجات
-      (async () => {
-        const rest = all.slice(120);
-        for (let i = 0; i < rest.length; i += 40) {
-          if (!imgScores) break;
-          const chunk = rest.slice(i, i + 40);
-          const cHashes = await Promise.all(chunk.map(p => fetchProdHash(p)));
-          for (let j = 0; j < chunk.length; j++) {
-            if (imgScores) {
-              const sim = calcVisualSim(queryHash, cHashes[j]);
-              imgScores.set(chunk[j].id, sim);
-            }
-          }
-          if (i === 0 || i + 40 >= rest.length) render();
-        }
-      })();
-    };
-    probe.src = url;
-  });
-
-    camClear.addEventListener('click', () => {
-    imgScores = null;
-    camPrev.hidden = true;
-    camFile.value = '';
-    render();
-  });
 
   // استرجاع حالة التصفح (الفلتر، التصنيف، البحث، مكان النزول) عند الرجوع من صفحة تفاصيل المنتج
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
