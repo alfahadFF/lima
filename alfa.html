@@ -56,12 +56,7 @@
       </div>
       <div class="tools"><input class="in" id="q" type="search" placeholder="ابحث بالكود أو الاسم" aria-label="بحث">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          <div style="display:inline-flex;align-items:center;gap:6px;background:var(--surface);padding:4px 10px;border-radius:10px;border:1px solid var(--line)">
-            <label for="markup-syp-val" style="font-weight:700;font-size:.85rem;color:var(--ink);white-space:nowrap">مبلغ الربح:</label>
-            <input class="in" id="markup-syp-val" type="number" step="1000" min="0" value="17500" style="width:100px;padding:4px 8px;font-weight:700;color:var(--rose)">
-            <span style="font-size:.8rem;color:var(--muted)">ل.س</span>
-          </div>
-          <button class="btn sm" id="apply-all-markup" type="button" style="background:var(--rose);color:#fff">تطبيق الزيادة على كل المنتجات</button>
+          <button class="btn sm" id="apply-all-markup" type="button" style="background:var(--rose);color:#fff">تطبيق الزيادة (1 دينار / 1.41$) على كل المنتجات</button>
           <button class="btn sm ghost" id="refresh" type="button">تحديث المنتجات من شي إن</button>
           <span class="muted" id="refresh-msg"></span>
         </div>
@@ -114,7 +109,7 @@
         <div class="field"><label for="f-price">سعر شي إن ($)</label><input class="in" id="f-price" type="number" step="0.01" min="0" inputmode="decimal"></div>
       </div>
       <div class="two">
-        <div class="field"><label for="f-margin">الزيادة الثابتة ($)</label><input class="in" id="f-margin" type="number" step="0.01" min="0" inputmode="decimal" value="0.85"></div>
+        <div class="field"><label for="f-margin">الزيادة الثابتة ($)</label><input class="in" id="f-margin" type="number" step="0.01" min="0" inputmode="decimal" value="1.41"></div>
         <div class="field"><label for="f-final">سعر البيع</label><input class="in" id="f-final" readonly></div>
       </div>
       <p class="muted" id="f-calc" style="margin:-4px 0 14px"></p>
@@ -203,12 +198,7 @@ let pendingCat = null;   // تصنيف شي إن للمنتج المستورد (
 
 /* الزيادة على سعر شي إن مبلغ ثابت: 1.00$ حالياً. «سعر البيع» في قاعدة البيانات عمود محسوب من نسبة:
    final_price = shein_price × (1 + margin_percent/100) ← نرسل النسبة اللي بتعطي «سعر شي إن + الزيادة» بالضبط */
-let PROFIT_SYP = 17500;
-function getMarkupUsd() {
-  const rate = FX.rate || CONFIG.USD_SYP || 150;
-  return r2(PROFIT_SYP / rate);
-}
-let MARKUP = getMarkupUsd();
+const MARKUP = 1.41;
 const r2 = n => Math.round(n * 100) / 100;
 /* شي إن الأردن بالدينار ← المتجر بالدولار. الدينار مربوط رسميًا بالدولار: 1$ = 0.709 دينار
    ← الدولار = الدينار ÷ 0.709 ، والعكس: الدينار = الدولار × 0.709 */
@@ -368,7 +358,7 @@ async function loadProducts() {
 }
 /* الزيادة صارت 0.85$ (60 قرش أردني): أي منتج محفوظ بزيادة قديمة (1.50$ أو 0.70$، أو الهامش القديم 30%) بيتحوّل لحاله لـ «سعر شي إن + 1.00$»
    مع أسعار خياراته، أول ما تنفتح اللوحة. منتج زيادته معدّلة يدوياً لرقم تاني ما بينلمس. */
-const OLD_ADDS = [1.50, 0.70, 1.00];
+const OLD_ADDS = [1.50, 0.70, 1.00, 0.85];
 const addOf = p => r2(Number(p.final_price) - Number(p.shein_price));
 const oldAdd = p => OLD_ADDS.find(a => Math.abs(addOf(p) - a) < 0.015);   // ±سنت من تقريب قاعدة البيانات
 const oldMarkup = p => Number(p.shein_price) > 0 && p.final_price != null && Math.abs(addOf(p) - MARKUP) > 0.004
@@ -919,20 +909,8 @@ async function refreshOne(p) {
   r = await sb.from('product_variants').insert(vs.map(v => ({ product_id: p.id, ...v }))); if (r.error) throw r.error;
 }
 $('#apply-all-markup').addEventListener('click', async () => {
-  const v = parseFloat($('#markup-syp-val').value) || 17500;
-  PROFIT_SYP = v;
-  MARKUP = getMarkupUsd();
-  if (!confirm(`تطبيق الزيادة (${PROFIT_SYP.toLocaleString('en-US')} ل.س / ${MARKUP.toFixed(2)}$) على جميع منتجات المتجر الآن؟`)) return;
+  if (!confirm('تطبيق الزيادة الجديدة (1 دينار أردني / 1.41$) على جميع منتجات المتجر الآن؟')) return;
   await applyMarkup(true);
-});
-$('#markup-syp-val').addEventListener('input', () => {
-  const v = parseFloat($('#markup-syp-val').value);
-  if (v >= 0) {
-    PROFIT_SYP = v;
-    MARKUP = getMarkupUsd();
-    $('#f-margin').value = MARKUP.toFixed(2);
-    calcFinal();
-  }
 });
 $('#refresh').addEventListener('click', async () => {
   if (editing) return toast('أنهِ تعديل المنتج الحالي أولاً');
