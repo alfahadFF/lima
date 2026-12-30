@@ -246,7 +246,12 @@ const split = s => [...new Set(String(s || '').split(/[,،\n]+/).map(x => x.trim
 /* ---------- الدخول ---------- */
 (async function () {
   if (!configReady()) { $('#login').hidden = false; $('#login').innerHTML = empty('أكمل مفاتيح Supabase في ملف config.js'); return; }
-  const { data } = await sb.auth.getSession(); setAuth(data.session);
+  try {
+    const { data } = await sb.auth.getSession();
+    setAuth(data ? data.session : null);
+  } catch (err) {
+    setAuth(null);
+  }
   sb.auth.onAuthStateChange((_e, s) => setAuth(s));
 })();
 function setAuth(s) {
@@ -310,10 +315,11 @@ async function loadCats() {
     const pct = Math.round((j.margin ?? 0.025) * 1000) / 10;
     const n = v => esc(Math.round(v));   // بدون كسور
     const jodRateSyp = Math.round(usdOfJod(1) * j.rate);
-    $('#rate-usd').value = `${n(j.rate)} ل.س` + (j.street ? ` (سعر الشارع: ≈${n(j.street)})` : '');
-    $('#rate-jod').value = `${n(jodRateSyp)} ل.س (${usdOfJod(1).toFixed(2)}$)`;
+    const rUsd = $('#rate-usd'), rJod = $('#rate-jod');
+    if (rUsd) rUsd.value = `${n(j.rate)} ل.س` + (j.street ? ` (سعر الشارع: ≈${n(j.street)})` : '');
+    if (rJod) rJod.value = `${n(jodRateSyp)} ل.س (${usdOfJod(1).toFixed(2)}$)`;
     MARKUP = getMarkupUsd();
-    calcFinal();
+    try { calcFinal(); } catch (e) {}
     const sypInput = $('#markup-syp-val');
     if (sypInput && !sypInput.matches(':focus')) sypInput.value = PROFIT_SYP;
     const btn = $('#apply-all-markup');
