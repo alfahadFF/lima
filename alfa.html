@@ -40,6 +40,17 @@
     </nav>
 
     <div id="t-products">
+      <div id="rates-panel" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:8px 0 14px;padding:12px 16px;background:var(--blush-soft);border:1px solid var(--line);border-radius:14px;align-items:center">
+        <div>
+          <div style="font-size:.8rem;color:var(--muted);font-weight:600;margin-bottom:2px">سعر صرف الدولار ($1)</div>
+          <div style="font-size:1.15rem;font-weight:700;color:var(--rose)" id="rate-usd">—</div>
+        </div>
+        <div>
+          <div style="font-size:.8rem;color:var(--muted);font-weight:600;margin-bottom:2px">سعر صرف الدينار الأردني (1 د.أ)</div>
+          <div style="font-size:1.15rem;font-weight:700;color:#1565c0" id="rate-jod">—</div>
+        </div>
+      </div>
+
       <div id="stats-panel" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:8px 0 16px;padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:16px">
         <div style="text-align:center">
           <div style="font-size:1.4rem;font-weight:700;color:var(--ink)" id="st-views">—</div>
@@ -55,8 +66,13 @@
         </div>
       </div>
       <div class="tools"><input class="in" id="q" type="search" placeholder="ابحث بالكود أو الاسم" aria-label="بحث">
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          <button class="btn sm" id="apply-all-markup" type="button" style="background:var(--rose);color:#fff">تطبيق الزيادة (1 دينار / 1.41$) على كل المنتجات</button>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;background:var(--surface);padding:8px 12px;border-radius:12px;border:1px solid var(--line)">
+          <div style="display:inline-flex;align-items:center;gap:6px">
+            <label for="profit-syp" style="font-weight:700;font-size:.85rem;color:var(--ink);white-space:nowrap">المربح بالليرة:</label>
+            <input class="in" id="profit-syp" type="number" step="1000" min="0" value="17500" style="width:105px;padding:5px 8px;font-weight:700;color:var(--rose)" placeholder="17500">
+            <span style="font-size:.8rem;color:var(--muted)">ل.س</span>
+          </div>
+          <button class="btn sm" id="apply-all-markup" type="button" style="background:var(--rose);color:#fff">تطبيق الزيادة على الأسعار</button>
           <button class="btn sm ghost" id="refresh" type="button">تحديث المنتجات من شي إن</button>
           <span class="muted" id="refresh-msg"></span>
         </div>
@@ -282,6 +298,11 @@ async function loadCats() {
     const t = s => s ? new Date(s).toLocaleString('en-GB', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
     const pct = Math.round((j.margin ?? 0.025) * 1000) / 10;
     const n = v => esc(Math.round(v));   // بدون كسور
+    const usdSyp = Math.round(j.rate);
+    const jodSyp = Math.round(usdOfJod(1) * j.rate);
+    const rUsd = $('#rate-usd'), rJod = $('#rate-jod');
+    if (rUsd) rUsd.textContent = `${n(usdSyp)} ل.س` + (j.street ? ` (الشارع: ≈${n(j.street)})` : '');
+    if (rJod) rJod.textContent = `${n(jodSyp)} ل.س (${usdOfJod(1).toFixed(2)}$)`;
     $('#fx-msg').innerHTML = `سعر الدولار بالمتجر: <b>${n(j.rate)} ل.س</b> (سعر الشارع ≈${n(j.anchor)} + هامش ${pct}%، ثابت من ${esc(t(j.since))})<br>`
       + `سعر الشارع الآن: ${j.street ? '≈' + n(j.street) : 'ما وصل — السعر الثابت شغال'} — بيتغير لحاله إذا صار فوق ${n(j.up)} أو تحت ${n(j.down)} — مثال: $10 = ${fmtSyp(sypOf(10))}`
       + (j.stateless ? '<br>⚠ الثبات مش شغال حاليًا (ذاكرة Netlify) — السعر = الشارع + الهامش' : '');
@@ -909,8 +930,41 @@ async function refreshOne(p) {
   r = await sb.from('product_variants').insert(vs.map(v => ({ product_id: p.id, ...v }))); if (r.error) throw r.error;
 }
 $('#apply-all-markup').addEventListener('click', async () => {
-  if (!confirm('تطبيق الزيادة الجديدة (1 دينار أردني / 1.41$) على جميع منتجات المتجر الآن؟')) return;
-  await applyMarkup(true);
+  const syp = parseFloat($('#profit-syp').value) || 17500;
+  const rate = FX.rate || CONFIG.USD_SYP || 150;
+  const usdMarkup = r2(syp / rate);
+  if (!confirm(`تطبيق زيادة (${syp.toLocaleString('en-US')} ل.س = ${usdMarkup.toFixed(2)}$) على جميع منتجات المتجر الآن؟`)) return;
+  // تطبيق الزيادة المحددة بالليرة
+  const list = products.filter(p => Number(p.shein_price) > 0);
+  if (!list.length) return toast('ما في منتجات لتعديلها');
+  const btn = $('#apply-all-markup');
+  btn.disabled = true; btn.textContent = 'جاري التعديل...';
+  const bad = [];
+  for (const p of list) {
+    try {
+      const price = Number(p.shein_price), m0 = oldAdd(p) ?? addOf(p), want = r2(price + usdMarkup);
+      let r = await sb.from('product_variants').select('color,size,in_stock,price_override').eq('product_id', p.id); if (r.error) throw r.error;
+      const old = r.data || [];
+      const row = { margin_percent: percentFor(price, usdMarkup) };
+      const write = () => sb.from('products').update(row).eq('id', p.id).select('id,final_price').single();
+      let { data, error } = await write();
+      if (error && error.code === '22P02' && /integer/i.test(error.message || '')) { row.margin_percent = Math.round(row.margin_percent); ({ data, error } = await write()); }
+      if (error) throw error;
+      const off = data && data.final_price != null && Math.abs(data.final_price - want) > 0.004;
+      const vs = old.map(v => {
+        const src = v.price_override == null ? null : r2(v.price_override - m0);
+        const o = src != null && Math.abs(src - price) > 0.005 ? r2(src + usdMarkup) : off ? want : null;
+        return { product_id: p.id, color: v.color, size: v.size, in_stock: v.in_stock, price_override: o };
+      });
+      if (vs.some((v, i) => v.price_override !== old[i].price_override)) {
+        r = await sb.from('product_variants').delete().eq('product_id', p.id); if (r.error) throw r.error;
+        r = await sb.from('product_variants').insert(vs); if (r.error) throw r.error;
+      }
+    } catch (e) { bad.push(p.code + ' (' + (e.message || 'فشل') + ')'); }
+  }
+  btn.disabled = false; btn.textContent = 'تطبيق الزيادة على الأسعار';
+  toast(`تم تعديل ${list.length - bad.length} منتج بالزيادة الجديدة (${syp.toLocaleString('en-US')} ل.س)` + (bad.length ? ' — ما تحدّث: ' + bad.join('، ') : ' ✓'));
+  await loadProducts();
 });
 $('#refresh').addEventListener('click', async () => {
   if (editing) return toast('أنهِ تعديل المنتج الحالي أولاً');
