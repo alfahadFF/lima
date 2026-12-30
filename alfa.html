@@ -69,7 +69,7 @@
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;background:var(--surface);padding:10px 14px;border-radius:12px;border:1px solid var(--line)">
           <div style="display:inline-flex;align-items:center;gap:6px">
             <label for="markup-syp-val" style="font-weight:700;font-size:.9rem;color:var(--ink);white-space:nowrap">مبلغ الربح بالليرة:</label>
-            <input class="in" id="markup-syp-val" type="number" step="1000" min="0" value="15000" style="width:110px;padding:6px 10px;font-weight:700;color:var(--rose)">
+            <input class="in" id="markup-syp-val" type="number" step="1000" min="0" value="17500" style="width:110px;padding:6px 10px;font-weight:700;color:var(--rose)">
             <span style="font-size:.85rem;color:var(--muted)">ل.س</span>
           </div>
           <button class="btn sm" id="apply-all-markup" type="button" style="background:var(--rose);color:#fff">تطبيق الزيادة على كل المنتجات</button>
@@ -218,8 +218,8 @@ let pendingCat = null;   // تصنيف شي إن للمنتج المستورد (
 
 /* الزيادة على سعر شي إن مبلغ ثابت: 1.00$ حالياً. «سعر البيع» في قاعدة البيانات عمود محسوب من نسبة:
    final_price = shein_price × (1 + margin_percent/100) ← نرسل النسبة اللي بتعطي «سعر شي إن + الزيادة» بالضبط */
-// مبلغ الربح الافتراضي بالليرة السورية: 15,000 ل.س
-let PROFIT_SYP = parseFloat(localStorage.getItem('sl_profit_syp') || '15000') || 15000;
+// مبلغ الربح الافتراضي بالليرة السورية: 17,500 ل.س
+let PROFIT_SYP = parseFloat(localStorage.getItem('sl_profit_syp') || '17500') || 17500;
 function getMarkupUsd() {
   const rate = FX.rate || CONFIG.USD_SYP || 150;
   return r2(PROFIT_SYP / rate);
@@ -960,7 +960,7 @@ async function refreshOne(p) {
   r = await sb.from('product_variants').insert(vs.map(v => ({ product_id: p.id, ...v }))); if (r.error) throw r.error;
 }
 $('#apply-all-markup').addEventListener('click', async () => {
-  const sypIn = parseFloat($('#markup-syp-val').value) || 15000;
+  const sypIn = parseFloat($('#markup-syp-val').value) || 17500;
   PROFIT_SYP = sypIn;
   localStorage.setItem('sl_profit_syp', String(PROFIT_SYP));
   MARKUP = getMarkupUsd();

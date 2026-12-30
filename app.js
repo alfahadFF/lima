@@ -36,7 +36,7 @@ FX.ready = (async () => {
 // بالليرة: لفوق لأقرب 10 ليرات جديدة (449.88 ← 450، 450.5 ← 460، 1630 تبقى 1630)
 // (الـ -1e-9 بس لخطأ الفاصلة العشرية بالحساب: 110.00000000000001 ما تصير 120)
 const sypOf = usd => { const v = Math.ceil(Number(usd) * FX.rate / SYP_STEP - 1e-9) * SYP_STEP; return usd > 0 ? Math.max(SYP_STEP, v) : 0; };
-const fmtSyp = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 0 }) + ' ل.س';
+const fmtSyp = n => Math.round(Number(n)).toLocaleString('en-US', { maximumFractionDigits: 0 }) + ' ل.س';
 // سعر للزبون بالعملة المختارة (السعر المحفوظ بالدولار)
 const showPrice = usd => FX.cur === 'SYP' ? fmtSyp(sypOf(usd)) : money(usd);
 // مبلغ سطر بالفاتورة: بالليرة = سعر القطعة المقرّب × الكمية (حتى يطابق سعر صفحة المنتج)
