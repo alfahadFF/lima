@@ -854,6 +854,16 @@ async function refreshOne(p) {
   const partial = x => x.patterns && x.patterns.priced < x.patterns.total;
   let j = await fetchImport(p.source_url);
   if (!j.ok || partial(j) || j.notJo || j.badPrice) j = await fetchImport(p.source_url);   // محاولة ثانية
+
+  // إذا كان المنتج محذوفاً أو نفدت كميته بالكامل من شي إن ← إخفاؤه تلقائياً
+  const isSoldOut = (j.ok && j.skus && j.skus.length > 0 && j.skus.every(v => v.inStock === false)) ||
+                    (j.ok && j.inStock && j.inStock.length === 0 && j.soldOut && j.soldOut.length > 0);
+  if (isSoldOut) {
+    await sb.from('products').update({ status: 'hidden' }).eq('id', p.id);
+    p.status = 'hidden';
+    return;
+  }
+
   // أسعار مضروبة من شي إن (من كترة الجلب) ← ما منلمس المنتج، ومنوقف التحديث كله (كل اللي بعده رح يجي غلط)
   if (j.ok && j.badPrice) throw Object.assign(new Error('شي إن عم يعطي أسعار غلط حالياً'), { stop: true });
   if (j.ok && j.notJo) throw new Error('مش موجود بشي إن الأردن');
@@ -917,6 +927,52 @@ $('#del').addEventListener('click', async () => {
   if (error) return toast(error.message);
   await loadProducts(); resetForm(); tab('products');
 });
+
+/* ---------- فحص المنتجات النافدة تلقائياً كل 3 ساعات وإخفاؤها ---------- */
+const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
+let periodicCheckActive = false;
+
+async function checkSoldOutBatch() {
+  if (periodicCheckActive || editing) return;
+  const sheinList = products.filter(p => p.status === 'published' && /^https?:/i.test(p.source_url || '') && Extract.sourceOf(p.source_url) === 'shein');
+  if (!sheinList.length) return;
+
+  periodicCheckActive = true;
+  try {
+    // فحص 10 منتجات على دفعات بهدوء مع فاصل 3 ثوانٍ
+    const lastIdx = parseInt(localStorage.getItem('sl_sync_3h_idx') || '0', 10) % sheinList.length;
+    const batch = sheinList.slice(lastIdx, lastIdx + 10);
+    localStorage.setItem('sl_sync_3h_idx', String((lastIdx + 10) % sheinList.length));
+    localStorage.setItem('sl_sync_3h_time', String(Date.now()));
+
+    for (const p of batch) {
+      if (editing) break;
+      try {
+        const j = await fetchImport(p.source_url);
+        if (j && j.ok) {
+          const out = (j.skus && j.skus.length > 0 && j.skus.every(v => v.inStock === false)) ||
+                      (j.inStock && j.inStock.length === 0 && j.soldOut && j.soldOut.length > 0);
+          if (out) {
+            await sb.from('products').update({ status: 'hidden' }).eq('id', p.id);
+            p.status = 'hidden';
+            drawProducts();
+          }
+        }
+      } catch (err) {}
+      await new Promise(r => setTimeout(r, 3000));
+    }
+  } catch (e) {} finally {
+    periodicCheckActive = false;
+  }
+}
+
+// جدولة الفحص الدوري كل 3 ساعات
+setInterval(checkSoldOutBatch, THREE_HOURS_MS);
+setTimeout(() => {
+  const lastTime = parseInt(localStorage.getItem('sl_sync_3h_time') || '0', 10);
+  if (Date.now() - lastTime > THREE_HOURS_MS) checkSoldOutBatch();
+}, 15000);
+
 </script>
 <script src="alfa-bulk.js"></script>
 </body>
