@@ -135,8 +135,10 @@ function reportStat(type) {
     }).catch(() => {});
   } catch (e) {}
 }
-// تسجيل الزيارة فور تحميل الصفحة
-if (!location.pathname.includes('alfa.html')) {
+// تسجيل الزيارة فور تحميل الصفحة (حصراً لصفحات المتجر وليس لوحة الإدارة أو الاستيراد)
+const pName = location.pathname.toLowerCase();
+const isAdminPage = pName.includes('alfa') || pName.includes('import') || pName.includes('admin') || localStorage.getItem('sb-gvbogfyfmkohepmukqmw-auth-token');
+if (!isAdminPage) {
   setTimeout(() => reportStat('view'), 1200);
 }
 
