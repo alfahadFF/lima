@@ -988,22 +988,46 @@ $('#refresh-stop').addEventListener('click', () => {
 
 $('#refresh').addEventListener('click', async () => {
   if (editing) return toast('أنهِ تعديل المنتج الحالي أولاً');
-  let list = products.filter(p => /^https?:\/\//i.test(p.source_url || '') && Extract.sourceOf(p.source_url) === 'shein');
-  if (!list.length) return toast('ما في منتجات من شي إن');
 
-  // التحقق دائماً من وجود منتجات متبقية من آخر مرة توقف فيها التحديث
-  let savedRemaining = [];
-  try { savedRemaining = JSON.parse(localStorage.getItem(LEFT_KEY) || '[]') || []; } catch (e) {}
-  const remainingList = list.filter(p => savedRemaining.includes(p.id));
+  // فلترة حسب التصنيف المختار حالياً (إذا حددت قسماً معيناً)
+  const rootCat = ($('#filter-root-cat') ? $('#filter-root-cat').value : '') || '';
+  const subCat = ($('#filter-sub-cat') ? $('#filter-sub-cat').value : '') || '';
+  const targetCat = subCat || rootCat;
 
-  if (remainingList.length) {
-    if (confirm('التحديث متوقف سابقاً عند المنتج المتبقي (' + remainingList.length + ' منتج متبقي).\nاضغط موافق لمتابعة التحديث من حيث توقفت بالضبط.\n(إلغاء = البدء من جديد لكامل المنتجات)')) {
-      list = remainingList;
+  let list = products.filter(p => {
+    if (!/^https?:\/\//i.test(p.source_url || '') || Extract.sourceOf(p.source_url) !== 'shein') return false;
+    if (targetCat && !isInsideCat(p.category_id, targetCat)) return false;
+    return true;
+  });
+
+  if (!list.length) return toast(targetCat ? 'ما في منتجات من شي إن داخل هذا التصنيف' : 'ما في منتجات من شي إن');
+
+  // التحديث من الأقدم إلى الأحدث دائماً
+  list = list.slice().reverse();
+
+  // فحص المنتجات التي لم تُحدّث بعد
+  const DONE_KEY = 'lima_refreshed_done_ids';
+  let doneIds = new Set();
+  try { doneIds = new Set(JSON.parse(localStorage.getItem(DONE_KEY) || '[]')); } catch (e) {}
+
+  const unupdated = list.filter(p => !doneIds.has(p.id));
+  const catName = targetCat ? ((cats.find(c => c.id === targetCat) || {}).name || 'التصنيف المختار') : 'كامل المتجر';
+
+  if (unupdated.length < list.length && unupdated.length > 0) {
+    const msg = `التحديث متوقف سابقاً:\nتم إنجاز ${list.length - unupdated.length} وبقي ${unupdated.length} منتج في [${catName}].\n\n• موافق = المتابعة من حيث توقف التحديث بدقة\n• إلغاء = إعادة التحديث من البداية`;
+    if (confirm(msg)) {
+      list = unupdated;
     } else {
-      localStorage.removeItem(LEFT_KEY);
+      doneIds.clear();
+      localStorage.removeItem(DONE_KEY);
     }
   } else {
-    if (!confirm('تحديث ' + list.length + ' منتج من شي إن؟\nالصور، الأسعار، المخزون والتصنيفات.\nيمكنك إيقافه في أي وقت والمتابعة لاحقاً.')) return;
+    const confirmMsg = targetCat
+      ? `تحديث [${list.length}] منتج من الأقدم للأحدث في قسم [${catName}]؟`
+      : `تحديث [${list.length}] منتج في المتجر من الأقدم إلى الأحدث؟\n(الصور، الأسعار، المخزون، وإخفاء المنتهي)`;
+    if (!confirm(confirmMsg)) return;
+    doneIds.clear();
+    localStorage.removeItem(DONE_KEY);
   }
 
   const btn = $('#refresh'), stopBtn = $('#refresh-stop'), msg = $('#refresh-msg'), bad = [];
@@ -1026,6 +1050,8 @@ $('#refresh').addEventListener('click', async () => {
     try {
       await refreshOne(p);
       done++;
+      doneIds.add(p.id);
+      localStorage.setItem(DONE_KEY, JSON.stringify([...doneIds]));
     } catch (e) {
       if (e.stop) {
         msg.textContent = 'توقف مؤقت من شي إن عند ' + p.code + '. المتبقي محفوظ ويمكن المتابعة لاحقاً.';
@@ -1038,7 +1064,7 @@ $('#refresh').addEventListener('click', async () => {
   // إذا وصل للنهاية وانتهى من كل المنتجات تماماً
   const isAllFinished = !userRequestedStop && (done + bad.length >= list.length);
   if (isAllFinished) {
-    localStorage.removeItem(LEFT_KEY);
+    localStorage.removeItem(LEFT_KEY); localStorage.removeItem(DONE_KEY);
   }
 
   btn.disabled = false;
