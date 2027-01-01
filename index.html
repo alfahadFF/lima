@@ -204,7 +204,7 @@
     });
   }
 
-  // قوائم التصنيف الديناميكية متعددة المستويات (الرئيسي ← الفرعي ← الفرعي الثاني)
+  // قوائم التصنيف الديناميكية متعددة المستويات (الرئيسي ← الفرعي ← الفرعي الثاني) مع إزالة أي تكرار
   function renderStoreCatSelects() {
     for (let d = 0; d < 3; d++) {
       const sel = $('#store-cat-' + d);
@@ -216,8 +216,11 @@
         sel.value = '';
         continue;
       }
+      // إزالة التكرار وضمان ظهور المنتجات الموجودة فعلياً
+      const seenNames = new Set();
       const list = cats.filter(x => (parent.get(x.id) || null) === pId && has(x.id))
-        .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+        .sort((a, b) => a.name.localeCompare(b.name, 'ar'))
+        .filter(x => !seenNames.has(x.name.trim()) && seenNames.add(x.name.trim()));
 
       if (!list.length) {
         sel.style.display = 'none';

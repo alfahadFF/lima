@@ -404,9 +404,13 @@ function renderCatFilters() {
   const rootSel = $('#filter-root-cat'), subSel = $('#filter-sub-cat');
   if (!rootSel || !subSel) return;
   const curRoot = rootSel.value;
-  // الأقسام الرئيسية فقط
-  const roots = cats.filter(c => !catParent(c)).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
-  rootSel.innerHTML = '<option value="">كل الأقسام الرئيسية</option>'
+  // الأقسام الرئيسية فقط مع منع أي تكرار بالأسماء
+  const seenRootNames = new Set();
+  const roots = cats.filter(c => !catParent(c))
+    .sort((a, b) => a.name.localeCompare(b.name, 'ar'))
+    .filter(r => !seenRootNames.has(r.name.trim()) && seenRootNames.add(r.name.trim()));
+
+  rootSel.innerHTML = '<option value="">كل الأقسام الرئيسية (' + roots.length + ')</option>'
     + roots.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join('');
   if ([...rootSel.options].some(o => o.value === curRoot)) rootSel.value = curRoot;
   updateSubCatFilter();
@@ -422,10 +426,12 @@ function updateSubCatFilter() {
     subSel.value = '';
     return;
   }
-  // التصنيفات الفرعية التابعة لهذا القسم الرئيسي
+  // التصنيفات الفرعية التابعة لهذا القسم الرئيسي دون تكرار بالأسماء
+  const seenSubLabels = new Set();
   const subs = cats.filter(c => c.id !== rootId && isInsideCat(c.id, rootId))
     .map(c => ({ c, l: catLabel(c) }))
-    .sort((a, b) => a.l.localeCompare(b.l, 'ar'));
+    .sort((a, b) => a.l.localeCompare(b.l, 'ar'))
+    .filter(x => !seenSubLabels.has(x.l) && seenSubLabels.add(x.l));
 
   subSel.disabled = false;
   const curSub = subSel.value;
