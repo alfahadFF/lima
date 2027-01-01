@@ -277,7 +277,7 @@ async function loadStats() {
     }
   } catch (e) {}
 }
-async function boot() { await loadCats(); await loadProducts(); loadStats(); resetForm(); tab('products'); }
+async function boot() { await loadProducts(); await loadCats(); loadStats(); resetForm(); tab('products'); }
 function tab(n) {
   ['products', 'form', 'cats'].forEach(t => {
     $('#t-' + t).hidden = t !== n;
@@ -299,7 +299,7 @@ async function loadCats() {
   $('#f-cat').innerHTML = '<option value="">بدون فئة</option>' + lab.map(x => `<option value="${x.c.id}">${esc(x.l)}</option>`).join('');
   if (pendingCat) setAutoCat(pendingCat, keep); else if ([...$('#f-cat').options].some(o => o.value === keep)) $('#f-cat').value = keep;
   $('#catlist').innerHTML = lab.map(x => `<div class="crow"><span style="padding-inline-start:${(x.l.split(' › ').length - 1) * 18}px">${x.l.includes(' › ') ? '↳ ' : ''}${esc(x.c.name)}</span><button class="btn sm bad" data-delcat="${x.c.id}">حذف</button></div>`).join('') || empty('لا توجد فئات.');
-  renderCatFilters();
+  if (products && products.length) renderCatFilters();
 }
 /* سعر الدولار بالمتجر: سعر الشارع (مبيع) + هامش 2.5%، ثابت لحد ما الشارع يتحرك أكتر من الهامش — تلقائي، بس للعرض هون */
 (async () => {
@@ -409,19 +409,28 @@ function renderCatFilters() {
   if (!rootSel || !subSel) return;
   const curRoot = rootSel.value;
 
-  // فقط الأقسام الرئيسية التي تحتوي على منتجات فعلية (استبعاد الأقسام الفارغة والمكررة)
-  const seenNames = new Set();
-  const roots = cats.filter(c => !catParent(c) && hasProducts(c.id))
-    .sort((a, b) => a.name.localeCompare(b.name, 'ar'))
-    .filter(r => {
-      const clean = r.name.replace(/[&و]/g, '').trim().toLowerCase();
-      if (seenNames.has(clean)) return false;
-      seenNames.add(clean);
-      return true;
-    });
+  // في حال لم تُحمّل المنتجات بعد، لا ترسم القائمة مؤقتاً
+  if (!products || !products.length) {
+    rootSel.innerHTML = '<option value="">جاري تحميل الأقسام...</option>';
+    return;
+  }
 
-  rootSel.innerHTML = '<option value="">كل الأقسام الرئيسية (' + roots.length + ')</option>'
-    + roots.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join('');
+  // فقط الأقسام الرئيسية التي تحتوي على منتجات متوفرة فعلياً
+  const roots = cats.filter(c => !catParent(c) && hasProducts(c.id))
+    .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+
+  // منع أي تشابه أو تكرار مثل (الإكسسوارات والجوالات vs هواتف خليوية & إكسسوارات)
+  const seenRoots = new Set();
+  const cleanRoots = roots.filter(r => {
+    // توحيد النص بمحو & و الواو ومسافات الزائدة
+    const norm = r.name.replace(/[&و]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (seenRoots.has(norm)) return false;
+    seenRoots.add(norm);
+    return true;
+  });
+
+  rootSel.innerHTML = '<option value="">كل الأقسام الرئيسية (' + cleanRoots.length + ')</option>'
+    + cleanRoots.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join('');
   if ([...rootSel.options].some(o => o.value === curRoot)) rootSel.value = curRoot;
   updateSubCatFilter();
 }
