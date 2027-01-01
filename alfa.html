@@ -371,50 +371,6 @@ async function loadProducts() {
   }
   products = rows; drawProducts();
 }
-/* الزيادة صارت 0.85$ (60 قرش أردني): أي منتج محفوظ بزيادة قديمة (1.50$ أو 0.70$، أو الهامش القديم 30%) بيتحوّل لحاله لـ «سعر شي إن + 1.00$»
-   مع أسعار خياراته، أول ما تنفتح اللوحة. منتج زيادته معدّلة يدوياً لرقم تاني ما بينلمس. */
-const OLD_ADDS = [1.50, 0.70, 1.00, 0.85];
-const addOf = p => r2(Number(p.final_price) - Number(p.shein_price));
-const oldAdd = p => OLD_ADDS.find(a => Math.abs(addOf(p) - a) < 0.015);   // ±سنت من تقريب قاعدة البيانات
-const oldMarkup = p => Number(p.shein_price) > 0 && p.final_price != null && Math.abs(addOf(p) - MARKUP) > 0.004
-  && (oldAdd(p) != null || Number(p.margin_percent) === 30);
-const markupTried = new Set();   // كل منتج مرة وحدة بكل فتحة (لو فشل ما منعيد بحلقة)
-async function applyMarkup(forceAll = false) {
-  const list = products.filter(p => (forceAll ? (Number(p.shein_price) > 0 && Math.abs(addOf(p) - MARKUP) > 0.004) : oldMarkup(p)) && (forceAll || !markupTried.has(p.id)));
-  if (!list.length) {
-    if (forceAll) toast('جميع المنتجات بالمتجر محدثة بالزيادة الجديدة (' + MARKUP.toFixed(2) + '$) ✓');
-    return;
-  }
-  list.forEach(p => markupTried.add(p.id));
-  const btn = $('#apply-all-markup');
-  if (btn) { btn.disabled = true; btn.textContent = 'جاري التعديل...'; }
-  const bad = [];
-  for (const p of list) {
-    try {
-      const price = Number(p.shein_price), m0 = oldAdd(p) ?? addOf(p), want = r2(price + MARKUP);
-      let r = await sb.from('product_variants').select('color,size,in_stock,price_override').eq('product_id', p.id); if (r.error) throw r.error;
-      const old = r.data || [];
-      const row = { margin_percent: percentFor(price, MARKUP) };
-      const write = () => sb.from('products').update(row).eq('id', p.id).select('id,final_price').single();
-      let { data, error } = await write();
-      if (error && error.code === '22P02' && /integer/i.test(error.message || '')) { row.margin_percent = Math.round(row.margin_percent); ({ data, error } = await write()); }
-      if (error) throw error;
-      const off = data && data.final_price != null && Math.abs(data.final_price - want) > 0.004;
-      const vs = old.map(v => {
-        const src = v.price_override == null ? null : r2(v.price_override - m0);
-        const o = src != null && Math.abs(src - price) > 0.005 ? r2(src + MARKUP) : off ? want : null;
-        return { product_id: p.id, color: v.color, size: v.size, in_stock: v.in_stock, price_override: o };
-      });
-      if (vs.some((v, i) => v.price_override !== old[i].price_override)) {
-        r = await sb.from('product_variants').delete().eq('product_id', p.id); if (r.error) throw r.error;
-        r = await sb.from('product_variants').insert(vs); if (r.error) throw r.error;
-      }
-    } catch (e) { bad.push(p.code + ' (' + (e.message || 'فشل') + ')'); }
-  }
-  if (btn) { btn.disabled = false; btn.textContent = 'تطبيق الزيادة (' + MARKUP.toFixed(2) + '$) على كل المنتجات'; }
-  toast('تم تعديل ' + (list.length - bad.length) + ' منتج لتصبح الزيادة ' + MARKUP.toFixed(2) + '$ (60 قرش)' + (bad.length ? ' — ما تحدّث: ' + bad.join('، ') : ' ✓'));
-  await loadProducts();
-}
 function drawProducts() {
   const q = $('#q').value.trim().toLowerCase();
   const list = products.filter(p => !q || (p.code + ' ' + p.title).toLowerCase().includes(q));
