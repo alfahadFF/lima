@@ -25,7 +25,17 @@
         <div class="searchbox">
       <input class="in" id="q" type="search" placeholder="ابحث بالاسم أو بالكود" aria-label="بحث">
     </div>
-    <div class="cats" id="chips"></div>
+    <div class="cats-dynamic" id="cats-dynamic" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:6px 0 10px;width:100%">
+      <select class="in" id="store-cat-0" aria-label="القسم الرئيسي">
+        <option value="">جميع الأقسام الرئيسية</option>
+      </select>
+      <select class="in" id="store-cat-1" aria-label="التصنيف الفرعي" style="display:none">
+        <option value="">كل الفروع</option>
+      </select>
+      <select class="in" id="store-cat-2" aria-label="التصنيف الفرعي الثاني" style="display:none">
+        <option value="">كل التصنيفات</option>
+      </select>
+    </div>
     <div class="viewrow">
       <label class="sortby"><span>ترتيب:</span>
         <select class="in" id="sort" aria-label="ترتيب المنتجات">
@@ -194,16 +204,45 @@
     });
   }
 
-  function chips() {
-    const rows = [];
-    for (let d = 0; d <= path.length; d++) {
-      const list = cats.filter(x => (parent.get(x.id) || null) === (d ? path[d - 1] : null) && has(x.id));
-      if (!list.length) break;
-      rows.push(`<div class="chips${d ? ' sub' : ''}" role="group" aria-label="${d ? 'أقسام فرعية' : 'الفئات'}">`
-        + (d ? list : [{ id: '', name: 'الكل' }, ...list]).map(x =>
-          `<button class="chip" data-cat="${x.id}" data-depth="${d}" aria-pressed="${x.id === (path[d] || '')}">${esc(x.name)}</button>`).join('') + '</div>');
+  // قوائم التصنيف الديناميكية متعددة المستويات (الرئيسي ← الفرعي ← الفرعي الثاني)
+  function renderStoreCatSelects() {
+    for (let d = 0; d < 3; d++) {
+      const sel = $('#store-cat-' + d);
+      if (!sel) continue;
+      const pId = d === 0 ? null : path[d - 1];
+      if (d > 0 && !pId) {
+        sel.style.display = 'none';
+        sel.innerHTML = '';
+        sel.value = '';
+        continue;
+      }
+      const list = cats.filter(x => (parent.get(x.id) || null) === pId && has(x.id))
+        .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+
+      if (!list.length) {
+        sel.style.display = 'none';
+        sel.innerHTML = '';
+        sel.value = '';
+        continue;
+      }
+      sel.style.display = 'block';
+      const pName = pId ? ((cats.find(x => x.id === pId) || {}).name || '') : '';
+      const defLabel = d === 0 ? 'كل الأقسام الرئيسية' : (d === 1 ? 'كل فروع ' + esc(pName) : 'كل أنواع ' + esc(pName));
+      sel.innerHTML = `<option value="">${defLabel}</option>`
+        + list.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+      sel.value = path[d] || '';
     }
-    $('#chips').innerHTML = rows.length ? rows.join('') : '';
+  }
+
+  function onCatSelectChange(depth, val) {
+    if (val) {
+      path = [...path.slice(0, depth), val];
+    } else {
+      path = path.slice(0, depth);
+    }
+    renderStoreCatSelects();
+    dispLimit = 30;
+    render();
   }
   function render() {
     const cat = path[path.length - 1];
@@ -230,12 +269,10 @@
       }
     }
   }, { passive: true });
-  $('#chips').addEventListener('click', e => {
-    const b = e.target.closest('[data-cat]'); if (!b) return;
-    const d = +b.dataset.depth, id = b.dataset.cat;
-    path = id && path[d] !== id ? [...path.slice(0, d), id] : path.slice(0, d);   // نقرة على المختار = رجوع للقسم الأعلى
-    chips(); render();
-  });
+  for (let d = 0; d < 3; d++) {
+    const sel = $('#store-cat-' + d);
+    if (sel) sel.addEventListener('change', e => onCatSelectChange(d, e.target.value));
+  }
   $('#q').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); render(); });
   $('#sort').addEventListener('change', e => { sort = e.target.value; render(); });
   window.addEventListener('currency', render);
@@ -256,7 +293,7 @@
   });
   applyCols(curCols);
 
-  chips(); render();
+  renderStoreCatSelects(); render();
 
   // استرجاع حالة التصفح (الفلتر، التصنيف، البحث، مكان النزول) عند الرجوع من صفحة تفاصيل المنتج
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
@@ -270,7 +307,7 @@
       if (typeof st.q === 'string') { q = st.q; $('#q').value = q; }
       if (typeof st.sort === 'string') { sort = st.sort; $('#sort').value = sort; }
       if (st.dispLimit) dispLimit = Math.max(dispLimit, st.dispLimit);
-      chips(); render();
+      renderStoreCatSelects(); render();
       const targetY = parseInt(st.scrollY, 10) || 0;
       setTimeout(() => { window.scrollTo(0, targetY); }, 10);
       setTimeout(() => { window.scrollTo(0, targetY); }, 140);
