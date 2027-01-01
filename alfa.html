@@ -83,6 +83,7 @@
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <button class="btn sm ghost" id="refresh" type="button">تحديث المنتجات من شي إن</button>
+          <button class="btn sm bad" id="refresh-stop" type="button" style="display:none">إيقاف مؤقت ⏸</button>
           <span class="muted" id="refresh-msg"></span>
         </div>
         <div class="muted" id="fx-msg">سعر الدولار: جاري الجلب…</div>
@@ -977,35 +978,80 @@ async function refreshOne(p) {
   r = await sb.from('product_variants').insert(vs.map(v => ({ product_id: p.id, ...v }))); if (r.error) throw r.error;
 }
 
+let userRequestedStop = false;
+const LEFT_KEY = 'lima_refresh_remaining_ids';
+
+$('#refresh-stop').addEventListener('click', () => {
+  userRequestedStop = true;
+  $('#refresh-msg').textContent = 'جاري الحفظ والتوقف مؤقتاً…';
+});
+
 $('#refresh').addEventListener('click', async () => {
   if (editing) return toast('أنهِ تعديل المنتج الحالي أولاً');
   let list = products.filter(p => /^https?:\/\//i.test(p.source_url || '') && Extract.sourceOf(p.source_url) === 'shein');
   if (!list.length) return toast('ما في منتجات من شي إن');
-  // التحديث الماضي وقف بالنص (أسعار شي إن غلط) ← تكملة الباقي
-  const LEFT = 'lima_refresh_left';
-  let left = []; try { left = JSON.parse(localStorage.getItem(LEFT) || '[]') || []; } catch (e) {}
-  const rest = list.filter(p => left.includes(p.id));
-  if (rest.length && confirm('التحديث الماضي وقف قبل ما يخلص.\nكمّل الـ ' + rest.length + ' منتج الباقيين؟\n(إلغاء = تحديث الكل من الأول)')) list = rest;
-  else if (!confirm('تحديث ' + list.length + ' منتج من شي إن؟\nصورة كل لون، الأسعار (سعر شي إن + ' + MARKUP.toFixed(2) + '$)، المخزون والفئات.\nالكود والاسم والوصف والحالة ما بيتغيروا.')) return;
-  const btn = $('#refresh'), msg = $('#refresh-msg'), bad = [];
-  let stop = null, done = 0;
+
+  // التحقق دائماً من وجود منتجات متبقية من آخر مرة توقف فيها التحديث
+  let savedRemaining = [];
+  try { savedRemaining = JSON.parse(localStorage.getItem(LEFT_KEY) || '[]') || []; } catch (e) {}
+  const remainingList = list.filter(p => savedRemaining.includes(p.id));
+
+  if (remainingList.length) {
+    if (confirm('التحديث متوقف سابقاً عند المنتج المتبقي (' + remainingList.length + ' منتج متبقي).\nاضغط موافق لمتابعة التحديث من حيث توقفت بالضبط.\n(إلغاء = البدء من جديد لكامل المنتجات)')) {
+      list = remainingList;
+    } else {
+      localStorage.removeItem(LEFT_KEY);
+    }
+  } else {
+    if (!confirm('تحديث ' + list.length + ' منتج من شي إن؟\nالصور، الأسعار، المخزون والتصنيفات.\nيمكنك إيقافه في أي وقت والمتابعة لاحقاً.')) return;
+  }
+
+  const btn = $('#refresh'), stopBtn = $('#refresh-stop'), msg = $('#refresh-msg'), bad = [];
+  let done = 0;
+  userRequestedStop = false;
   btn.disabled = true;
-  for (const [i, p] of list.entries()) {
-    msg.textContent = 'جاري التحديث ' + (i + 1) + '/' + list.length + ': ' + p.code + '…';
-    try { await refreshOne(p); done++; }
-    catch (e) {
-      if (e.stop) { stop = p; localStorage.setItem(LEFT, JSON.stringify(list.slice(i).map(x => x.id))); break; }
+  stopBtn.style.display = 'inline-block';
+
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i];
+    // حفظ قائمة المنتجات التي لم يتم تحديثها بعد حتى إذا انقطع النت أو أغلق الصفحة يكمل منها
+    localStorage.setItem(LEFT_KEY, JSON.stringify(list.slice(i).map(x => x.id)));
+
+    if (userRequestedStop) {
+      msg.textContent = 'تم الإيقاف مؤقتاً عند (' + p.code + '). يمكنك المتابعة في أي وقت.';
+      break;
+    }
+
+    msg.textContent = 'جاري التحديث ' + (i + 1) + '/' + list.length + ' (' + p.code + ')…';
+    try {
+      await refreshOne(p);
+      done++;
+    } catch (e) {
+      if (e.stop) {
+        msg.textContent = 'توقف مؤقت من شي إن عند ' + p.code + '. المتبقي محفوظ ويمكن المتابعة لاحقاً.';
+        break;
+      }
       bad.push(p.code + ' (' + (e.message || 'فشل') + ')');
     }
   }
-  if (!stop) localStorage.removeItem(LEFT);
+
+  // إذا وصل للنهاية وانتهى من كل المنتجات تماماً
+  const isAllFinished = !userRequestedStop && (done + bad.length >= list.length);
+  if (isAllFinished) {
+    localStorage.removeItem(LEFT_KEY);
+  }
+
   btn.disabled = false;
-  await loadCats(); await loadProducts();
-  msg.textContent = stop
-    ? 'تم تحديث ' + done + ' — ووقفنا عند ' + stop.code + ': شي إن عم يعطي أسعار غلط حالياً (من كترة الجلب). المنتجات الباقية ما انلمست — استنى شوي واضغط الزر مرة تانية بيكمّل من هون.'
-      + (bad.length ? ' ما تحدّث: ' + bad.join('، ') : '')
-    : 'تم تحديث ' + (list.length - bad.length) + ' من ' + list.length + (bad.length ? ' — ما تحدّث: ' + bad.join('، ') : ' ✓');
-  toast(msg.textContent);
+  stopBtn.style.display = 'none';
+  await loadCats();
+  await loadProducts();
+
+  if (userRequestedStop) {
+    toast('تم حفظ مكان التوقف ✓ يمكنك المتابعة متى أردت');
+  } else {
+    msg.textContent = 'تم تحديث ' + done + ' من ' + list.length + (bad.length ? ' — لم يُحدّث: ' + bad.join('، ') : ' ✓');
+    toast(msg.textContent);
+  }
 });
 $('#cancel').addEventListener('click', () => { resetForm(); tab('products'); });
 $('#del').addEventListener('click', async () => {
