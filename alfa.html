@@ -65,12 +65,25 @@
           <div class="muted" style="font-size:.85rem;margin-top:2px">تثبيتات التطبيق</div>
         </div>
       </div>
-      <div class="tools"><input class="in" id="q" type="search" placeholder="ابحث بالكود أو الاسم" aria-label="بحث">
+      <div class="tools">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;width:100%">
+          <input class="in" id="q" type="search" placeholder="ابحث بالكود أو الاسم…" aria-label="بحث">
+          <select class="in" id="filter-status" aria-label="فلترة حسب الحالة">
+            <option value="">جميع الحالات (الكل)</option>
+            <option value="published">المنتجات المنشورة</option>
+            <option value="draft">المسودات (المنتهية من شي إن)</option>
+            <option value="hidden">المخفية</option>
+          </select>
+          <select class="in" id="filter-cat" aria-label="فلترة حسب الفئة">
+            <option value="">جميع التصنيفات</option>
+          </select>
+        </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <button class="btn sm ghost" id="refresh" type="button">تحديث المنتجات من شي إن</button>
           <span class="muted" id="refresh-msg"></span>
         </div>
-        <div class="muted" id="fx-msg">سعر الدولار: جاري الجلب…</div></div>
+        <div class="muted" id="fx-msg">سعر الدولار: جاري الجلب…</div>
+      </div>
       <div id="plist"></div>
     </div>
 
@@ -282,6 +295,12 @@ async function loadCats() {
   $('#f-cat').innerHTML = '<option value="">بدون فئة</option>' + lab.map(x => `<option value="${x.c.id}">${esc(x.l)}</option>`).join('');
   if (pendingCat) setAutoCat(pendingCat, keep); else if ([...$('#f-cat').options].some(o => o.value === keep)) $('#f-cat').value = keep;
   $('#catlist').innerHTML = lab.map(x => `<div class="crow"><span style="padding-inline-start:${(x.l.split(' › ').length - 1) * 18}px">${x.l.includes(' › ') ? '↳ ' : ''}${esc(x.c.name)}</span><button class="btn sm bad" data-delcat="${x.c.id}">حذف</button></div>`).join('') || empty('لا توجد فئات.');
+  const fCat = $('#filter-cat');
+  if (fCat) {
+    const curVal = fCat.value;
+    fCat.innerHTML = '<option value="">جميع التصنيفات (' + cats.length + ')</option>' + lab.map(x => `<option value="${x.c.id}">${esc(x.l)}</option>`).join('');
+    if ([...fCat.options].some(o => o.value === curVal)) fCat.value = curVal;
+  }
 }
 /* سعر الدولار بالمتجر: سعر الشارع (مبيع) + هامش 2.5%، ثابت لحد ما الشارع يتحرك أكتر من الهامش — تلقائي، بس للعرض هون */
 (async () => {
@@ -358,7 +377,7 @@ async function loadProducts() {
   const rows = [], seen = new Set();
   for (let from = 0, total = Infinity, n = 0; from < total && n < 100; n++) {
     const { data, error, count } = await sb.from('products')
-      .select('id,code,title,description,status,final_price,shein_price,margin_percent,source_url,product_images(url,sort_order)', { count: 'exact' })
+      .select('id,code,title,description,status,category_id,final_price,shein_price,margin_percent,source_url,product_images(url,sort_order)', { count: 'exact' })
       .order('created_at', { ascending: false }).order('id')
       .order('sort_order', { referencedTable: 'product_images' }).limit(3, { referencedTable: 'product_images' })   // صورة القائمة بس (التعديل بيجيب كل الصور)
       .range(from, from + 999);
@@ -371,9 +390,26 @@ async function loadProducts() {
   }
   products = rows; drawProducts();
 }
+function isInsideCat(catId, targetId) {
+  if (!targetId) return true;
+  for (let x = catId, n = 0; x && n < 12; n++) {
+    if (x === targetId) return true;
+    const p = cats.find(c => c.id === x);
+    x = p ? (catParent(p) ? catParent(p).id : null) : null;
+  }
+  return false;
+}
+
 function drawProducts() {
   const q = $('#q').value.trim().toLowerCase();
-  const list = products.filter(p => !q || (p.code + ' ' + p.title).toLowerCase().includes(q));
+  const st = ($('#filter-status') ? $('#filter-status').value : '') || '';
+  const cat = ($('#filter-cat') ? $('#filter-cat').value : '') || '';
+  const list = products.filter(p => {
+    if (q && !(p.code + ' ' + p.title).toLowerCase().includes(q)) return false;
+    if (st && p.status !== st) return false;
+    if (cat && !isInsideCat(p.category_id, cat)) return false;
+    return true;
+  });
   $('#plist').innerHTML = list.map(p => {
     const im = imgOf(p.product_images);
     return `<div class="prow">
@@ -392,6 +428,8 @@ function drawProducts() {
   }).join('') || empty('لا توجد منتجات.');
 }
 $('#q').addEventListener('input', drawProducts);
+if ($('#filter-status')) $('#filter-status').addEventListener('change', drawProducts);
+if ($('#filter-cat')) $('#filter-cat').addEventListener('change', drawProducts);
 $('#plist').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.copy !== undefined) return copyText(b.dataset.copy);
