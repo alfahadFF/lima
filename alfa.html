@@ -277,7 +277,14 @@ async function loadStats() {
     }
   } catch (e) {}
 }
-async function boot() { await loadProducts(); await loadCats(); loadStats(); resetForm(); tab('products'); }
+async function boot() {
+  await Promise.all([loadCats(), loadProducts()]);
+  renderCatFilters();
+  drawProducts();
+  loadStats();
+  resetForm();
+  tab('products');
+}
 function tab(n) {
   ['products', 'form', 'cats'].forEach(t => {
     $('#t-' + t).hidden = t !== n;
@@ -415,14 +422,16 @@ function renderCatFilters() {
     return;
   }
 
+  // استبعاد صريح للأقسام غير المرغوبة أو المكررة
+  const excludeSlugs = new Set(['t-n1s62l8y', 't-nq59yhf']);
+
   // فقط الأقسام الرئيسية التي تحتوي على منتجات متوفرة فعلياً
-  const roots = cats.filter(c => !catParent(c) && hasProducts(c.id))
+  const roots = cats.filter(c => !catParent(c) && !excludeSlugs.has(c.slug) && hasProducts(c.id))
     .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
 
   // منع أي تشابه أو تكرار مثل (الإكسسوارات والجوالات vs هواتف خليوية & إكسسوارات)
   const seenRoots = new Set();
   const cleanRoots = roots.filter(r => {
-    // توحيد النص بمحو & و الواو ومسافات الزائدة
     const norm = r.name.replace(/[&و]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
     if (seenRoots.has(norm)) return false;
     seenRoots.add(norm);
