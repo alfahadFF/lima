@@ -216,11 +216,16 @@
         sel.value = '';
         continue;
       }
-      // إزالة التكرار وضمان ظهور المنتجات الموجودة فعلياً
-      const seenNames = new Set();
+      // تصفية الأسماء وضمان عدم تكرار الأقسام المتشابهة (مثل هواتف خليوية مع إكسسوارات وجوالات)
+      const seenClean = new Set();
       const list = cats.filter(x => (parent.get(x.id) || null) === pId && has(x.id))
         .sort((a, b) => a.name.localeCompare(b.name, 'ar'))
-        .filter(x => !seenNames.has(x.name.trim()) && seenNames.add(x.name.trim()));
+        .filter(x => {
+          const cl = x.name.replace(/[&و]/g, '').trim().toLowerCase();
+          if (seenClean.has(cl)) return false;
+          seenClean.add(cl);
+          return true;
+        });
 
       if (!list.length) {
         sel.style.display = 'none';
